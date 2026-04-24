@@ -1,0 +1,14 @@
+{
+  "identifier": "default",
+  "description": "JARVIS default capability",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-create",
+    "core:window:allow-set-focus",
+    "core:window:allow-outer-position",
+    "core:window:allow-outer-size",
+    "core:webview:allow-create-webview-window",
+    "shell:allow-open"
+  ]
+}

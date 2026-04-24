@@ -71,6 +71,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.on_event("startup")
+async def _on_startup():
+    asyncio.create_task(_broadcast_agent_status())
+
+
 # ── REST: health ─────────────────────────────────────────────────────────────
 @app.get("/api/health")
 async def health():
@@ -207,6 +213,9 @@ ACTION_TAGS = (
     "RUN_SKILL", "ADD_TASK", "ADD_NOTE", "COMPLETE_TASK", "REMEMBER",
     "CREATE_NOTE", "READ_NOTE", "SCREEN", "OPEN_APP", "TELEGRAM",
     "CREATE_VIDEO", "OPEN_CALENDAR", "SCHEDULE_EVENT", "COMPUTER_USE",
+    "ADO_GET_PRS", "ADO_GET_ITEM", "ADO_MY_ITEMS",
+    "ADO_CREATE", "ADO_UPDATE", "ADO_COMMENT",
+    "ADO_PIPELINE", "ADO_WORK_ON",
 )
 
 _ACTION_PATTERN = re.compile(
@@ -303,6 +312,18 @@ def detect_action_fast(text: str) -> dict | None:
         if f"open {app}" in t:
             return {"action": "OPEN_APP", "payload": app}
 
+    # ADO
+    import re as _re
+    _num = _re.search(r'\b(\d+)\b', t)
+    if any(k in t for k in ("my prs", "open prs", "pull requests", "my pull requests")):
+        return {"action": "ADO_GET_PRS"}
+    if any(k in t for k in ("my work items", "my ado tasks", "my items in ado", "ado items")):
+        return {"action": "ADO_MY_ITEMS"}
+    if _num and any(k in t for k in ("work on task", "work on item", "work on bug", "start task")):
+        return {"action": "ADO_WORK_ON", "payload": _num.group(1)}
+    if any(k in t for k in ("run the build", "trigger pipeline", "trigger the build", "run pipeline", "deploy staging", "deploy to staging")):
+        return {"action": "ADO_PIPELINE", "payload": "main|||main"}
+
     return None
 
 
@@ -360,6 +381,24 @@ CAMERA-SAFE MODE (always on):
 
 After delivering information, offer ONE concrete follow-up action as a question:
 "Shall I add it to your calendar?" or "Would you like me to look into that?"
+
+CAPABILITIES:
+- Open Terminal, Chrome, any Mac app
+- Spawn Claude Code in a project, create Desktop project folders
+- Check ~/Desktop and ~/codebase git repos, branch, status
+- Plan tasks by asking questions before building
+- See the screen (windows list, screenshot, Computer Use API)
+- Read Apple Calendar (read-only), read Apple Mail (read-only)
+- Read and create Apple Notes
+- Manage tasks with priorities: 🔴critical / 🟠medium / 🔵low
+- Remember facts about the user across sessions
+- Send Telegram notifications with priority colours
+- Browse the web, research topics, take screenshots
+- Read Azure DevOps PRs, work items, pipeline status
+- Create and update ADO work items by voice
+- Trigger ADO pipelines by name
+- Work on ADO task: checkout branch in codebase, open Claude Code with full context
+- Know all projects in ~/codebase and ~/Desktop
 """
 
 
@@ -425,6 +464,24 @@ def _fire_and_forget(coro) -> asyncio.Task:
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
     return task
+
+
+async def _broadcast_agent_status() -> None:
+    """Broadcast agent status to all connected clients every 2s when any agent is running."""
+    while True:
+        await asyncio.sleep(2)
+        if not _active_websockets or not _agent_registry:
+            continue
+        if not any(a["status"] == "running" for a in _agent_registry):
+            continue
+        msg = json.dumps({"type": "agent_status", "agents": _agents_for_broadcast()})
+        dead: set = set()
+        for ws in list(_active_websockets):
+            try:
+                await ws.send_text(msg)
+            except Exception:
+                dead.add(ws)
+        _active_websockets -= dead
 
 
 # ── Screen vision ─────────────────────────────────────────────────────────────
@@ -597,9 +654,9 @@ async def _dispatch_action(ws: WebSocket, action: dict, session: SessionState) -
             await ws.send_json({"type": "action_queued", "action": "REMEMBER", "target": payload[:60]})
 
         elif tag == "BROWSE":
-            from actions import open_browser
-            await asyncio.to_thread(open_browser, payload)
-            await ws.send_json({"type": "action_queued", "action": "BROWSE", "target": payload})
+            url = payload.strip()
+            await ws.send_json({"type": "open_webview", "url": url})
+            await ws.send_json({"type": "action_queued", "action": "BROWSE", "target": url})
 
         elif tag == "OPEN_APP":
             from actions import open_app
@@ -636,6 +693,9 @@ async def _dispatch_action(ws: WebSocket, action: dict, session: SessionState) -
                 result = await asyncio.to_thread(research, payload)
                 summary = result.summary[:500] if result.summary else f"No results for: {payload}"
                 await asyncio.to_thread(create_note, summary, topic=f"Research: {payload[:40]}")
+                first_url = result.sources[0].url if result.sources else ""
+                if first_url:
+                    await ws.send_json({"type": "open_webview", "url": first_url})
                 await ws.send_json({"type": "action_queued", "action": "RESEARCH", "target": payload[:60]})
             except Exception as e:
                 print(f"[Dispatch] RESEARCH error: {e}")
@@ -648,6 +708,113 @@ async def _dispatch_action(ws: WebSocket, action: dict, session: SessionState) -
                 await speak_chunked(ws, description)
             except Exception as e:
                 print(f"[Dispatch] SCREEN error: {e}")
+
+        elif tag == "ADO_GET_PRS":
+            import ado as _ado
+            try:
+                prs = await _ado.get_my_prs()
+                speech = _ado.format_prs_for_voice(prs)
+            except Exception as e:
+                print(f"[ADO] get_my_prs error: {e}")
+                speech = "Couldn't fetch your pull requests, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_MY_ITEMS":
+            import ado as _ado
+            try:
+                items = await _ado.get_my_work_items()
+                speech = _ado.format_work_items_for_voice(items)
+            except Exception as e:
+                print(f"[ADO] get_my_work_items error: {e}")
+                speech = "Couldn't fetch your work items, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_GET_ITEM":
+            import ado as _ado
+            try:
+                item_id = int(payload.strip())
+                item = await _ado.get_work_item(item_id)
+                if item:
+                    speech = f"{item.type} {item.id}: {item.title}. Status: {item.state}."
+                else:
+                    speech = f"Couldn't find work item {item_id}, sir."
+            except ValueError:
+                speech = "I need a numeric work item ID, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_CREATE":
+            import ado as _ado
+            parts = [p.strip() for p in payload.split("|||", 2)]
+            item_type = parts[0] if parts else "Task"
+            title = parts[1] if len(parts) > 1 else payload
+            desc = parts[2] if len(parts) > 2 else ""
+            item = await _ado.create_work_item(item_type, title, desc)
+            if item:
+                speech = f"Created {item.type} {item.id}: {item.title}, sir."
+            else:
+                speech = "Couldn't create the work item — check your ADO config, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_UPDATE":
+            import ado as _ado
+            parts = [p.strip() for p in payload.split("|||", 2)]
+            try:
+                item_id = int(parts[0])
+                field = parts[1] if len(parts) > 1 else ""
+                value = parts[2] if len(parts) > 2 else ""
+                ok = await _ado.update_work_item(item_id, {field: value})
+                speech = f"Updated item {item_id}, sir." if ok else f"Couldn't update item {item_id}, sir."
+            except (ValueError, IndexError):
+                speech = "Couldn't parse the update instruction, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_COMMENT":
+            import ado as _ado
+            parts = [p.strip() for p in payload.split("|||", 2)]
+            try:
+                pr_id = int(parts[0])
+                repo = parts[1] if len(parts) > 2 else os.getenv("ADO_PROJECT", "")
+                comment = parts[2] if len(parts) > 2 else (parts[1] if len(parts) > 1 else "")
+                ok = await _ado.comment_on_pr(pr_id, repo, comment)
+                speech = f"Comment posted on PR {pr_id}, sir." if ok else "Couldn't post the comment, sir."
+            except (ValueError, IndexError):
+                speech = "Couldn't parse the comment instruction, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_PIPELINE":
+            import ado as _ado
+            parts = [p.strip() for p in payload.split("|||", 1)]
+            name = parts[0] if parts else "main"
+            branch = parts[1] if len(parts) > 1 else "main"
+            run = await _ado.trigger_pipeline(name, branch)
+            if run:
+                speech = f"Pipeline {run.name} triggered, sir. Run ID {run.id}."
+            else:
+                speech = "Couldn't find or trigger that pipeline, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_WORK_ON":
+            import ado as _ado
+            codebase = os.getenv("CODEBASE_DIR", "")
+            try:
+                item_id = int(payload.strip())
+            except ValueError:
+                await speak_chunked(ws, "I need a numeric work item ID, sir.")
+                return
+            result = await _ado.work_on_item(item_id, codebase)
+            if "error" in result:
+                await speak_chunked(ws, f"Couldn't find work item {item_id}, sir.")
+                return
+            item = result["item"]
+            folder = result["folder"]
+            branch = result["branch"]
+            if folder:
+                folder_name = Path(folder).name
+                _fire_and_forget(_run_work_session_ado(ws, result["prompt"], folder, item))
+                speech = f"Checked out {branch} in {folder_name} and opening Claude Code with task context, sir."
+            else:
+                speech = f"Work item {item_id} fetched — {item.title} — but I couldn't find a local folder for it, sir."
+            await speak_chunked(ws, speech)
 
         else:
             print(f"[Dispatch] Unhandled action tag: {tag}")
@@ -983,6 +1150,32 @@ class SessionState:
 _active_websockets: set[WebSocket] = set()
 _last_connection_time: float = 0.0
 
+_agent_registry: list[dict] = []
+_AGENT_MAX = 20
+
+
+def _agent_set_status(agent_id: str, status: str, output: str = "") -> None:
+    for a in _agent_registry:
+        if a["id"] == agent_id:
+            a["status"] = status
+            if output:
+                a["output"] = output[-2000:]
+            return
+
+
+def _agents_for_broadcast() -> list[dict]:
+    now = time.time()
+    return [
+        {
+            "id": a["id"],
+            "name": a["name"],
+            "status": a["status"],
+            "elapsed": int(now - a["started"]),
+            "output": (a.get("output", "") or "")[-500:],
+        }
+        for a in _agent_registry[-10:]
+    ]
+
 # ── Computer Use runner ───────────────────────────────────────────────────────
 
 async def _run_computer_use(ws: WebSocket, instruction: str) -> None:
@@ -1015,6 +1208,15 @@ async def _run_work_session(ws: WebSocket, prompt: str) -> None:
 
     session = WorkSession()
     session.start(project_dir, name)
+    _agent_registry.append({
+        "id": name,
+        "name": f"Claude Code — {name}",
+        "status": "running",
+        "started": time.time(),
+        "output": "",
+    })
+    if len(_agent_registry) > _AGENT_MAX:
+        _agent_registry.pop(0)
 
     await ws.send_json({"type": "status", "state": "working"})
     await ws.send_json({"type": "task_spawned", "task_id": name, "prompt": prompt[:80]})
@@ -1022,13 +1224,54 @@ async def _run_work_session(ws: WebSocket, prompt: str) -> None:
 
     try:
         result = await asyncio.to_thread(session.send, prompt)
+        _agent_set_status(name, "done", result)
         summary = result[:150] + "..." if len(result) > 150 else result
-        await ws.send_json({"type": "task_complete", "name": name, "summary": summary})
+        await ws.send_json({"type": "task_complete", "task_id": name, "name": name, "summary": summary})
         speech = f"Done, sir. {summary[:100]}"
         await speak_chunked(ws, speech)
     except Exception as e:
         print(f"[Build] Error: {e}")
+        _agent_set_status(name, "failed")
         await speak_chunked(ws, "The build ran into a problem, sir. Check the terminal.")
+
+
+async def _run_work_session_ado(ws: WebSocket, prompt: str, working_dir: str, item) -> None:
+    """Spawn a Claude Code session in an existing project folder with ADO work item context."""
+    from work_mode import WorkSession
+    name = f"ado-{item.id}-{item.type.lower()}"
+
+    try:
+        session = WorkSession()
+        session.start(working_dir, name)
+    except Exception as e:
+        print(f"[ADO] Session start error: {e}")
+        await speak_chunked(ws, "Couldn't start Claude Code, sir. Check the project folder.")
+        return
+
+    _agent_registry.append({
+        "id": name,
+        "name": f"Claude Code — {Path(working_dir).name}",
+        "status": "running",
+        "started": time.time(),
+        "output": "",
+    })
+    if len(_agent_registry) > _AGENT_MAX:
+        _agent_registry.pop(0)
+
+    await ws.send_json({"type": "status", "state": "working"})
+    await ws.send_json({"type": "task_spawned", "task_id": name, "prompt": prompt[:80]})
+    print(f"[ADO] Starting Claude Code for {item.type} #{item.id} in {working_dir}")
+
+    try:
+        result = await asyncio.to_thread(session.send, prompt)
+        _agent_set_status(name, "done", result)
+        summary = result[:150] + "..." if len(result) > 150 else result
+        await ws.send_json({"type": "task_complete", "task_id": name, "name": name, "summary": summary})
+        await speak_chunked(ws, f"Done with {item.type} {item.id}, sir. {summary[:80]}")
+    except Exception as e:
+        print(f"[ADO] Session error: {e}")
+        _agent_set_status(name, "failed")
+        await speak_chunked(ws, "The Claude Code session ran into a problem, sir.")
 
 
 # ── WebSocket briefing ────────────────────────────────────────────────────────
@@ -1257,51 +1500,58 @@ async def api_usage():
 # ── REST: projects ────────────────────────────────────────────────────────────
 
 def scan_projects() -> list[dict]:
-    """Scan ~/Desktop for git repositories. Returns metadata for each."""
-    desktop = Path.home() / "Desktop"
+    """Scan ~/Desktop and CODEBASE_DIR for git repositories."""
+    scan_dirs = [Path.home() / "Desktop"]
+    codebase = os.getenv("CODEBASE_DIR", "")
+    if codebase and Path(codebase).is_dir():
+        scan_dirs.append(Path(codebase))
+
     projects: list[dict] = []
-    try:
-        entries = list(desktop.iterdir())
-    except Exception:
-        return []
-    for entry in entries:
-        if not entry.is_dir() or not (entry / ".git").is_dir():
+    seen: set[str] = set()
+
+    for base in scan_dirs:
+        source = "codebase" if str(base) == codebase else "desktop"
+        try:
+            entries = list(base.iterdir())
+        except Exception:
             continue
-        proj: dict = {
-            "name": entry.name,
-            "path": str(entry),
-            "branch": "",
-            "last_commit": "",
-            "dirty": False,
-        }
-        # Branch from .git/HEAD
-        try:
-            head = (entry / ".git" / "HEAD").read_text().strip()
-            if head.startswith("ref: refs/heads/"):
-                proj["branch"] = head.removeprefix("ref: refs/heads/")
-            else:
-                proj["branch"] = head[:7]
-        except Exception:
-            pass
-        # Last commit
-        try:
-            r = subprocess.run(
-                ["git", "log", "-1", "--format=%h %s"],
-                capture_output=True, text=True, timeout=5, cwd=str(entry),
-            )
-            proj["last_commit"] = r.stdout.strip()[:80]
-        except Exception:
-            pass
-        # Dirty check
-        try:
-            r = subprocess.run(
-                ["git", "status", "--porcelain"],
-                capture_output=True, text=True, timeout=5, cwd=str(entry),
-            )
-            proj["dirty"] = bool(r.stdout.strip())
-        except Exception:
-            pass
-        projects.append(proj)
+        for entry in entries:
+            if not entry.is_dir() or not (entry / ".git").is_dir():
+                continue
+            key = str(entry.resolve())
+            if key in seen:
+                continue
+            seen.add(key)
+            proj: dict = {
+                "name": entry.name,
+                "path": str(entry),
+                "branch": "",
+                "last_commit": "",
+                "dirty": False,
+                "source": source,
+            }
+            try:
+                head = (entry / ".git" / "HEAD").read_text().strip()
+                proj["branch"] = head.removeprefix("ref: refs/heads/") if head.startswith("ref: refs/heads/") else head[:7]
+            except Exception:
+                pass
+            try:
+                r = subprocess.run(
+                    ["git", "log", "-1", "--format=%h %s"],
+                    capture_output=True, text=True, timeout=5, cwd=str(entry),
+                )
+                proj["last_commit"] = r.stdout.strip()[:80]
+            except Exception:
+                pass
+            try:
+                r = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    capture_output=True, text=True, timeout=5, cwd=str(entry),
+                )
+                proj["dirty"] = bool(r.stdout.strip())
+            except Exception:
+                pass
+            projects.append(proj)
     return sorted(projects, key=lambda p: p["name"])
 
 

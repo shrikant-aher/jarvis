@@ -2,6 +2,8 @@ import { createOrb, type OrbState } from "./orb";
 import { createSocket } from "./ws";
 import { createVoiceInput, createAudioPlayer } from "./voice";
 import { openSettings, checkFirstTimeSetup } from "./settings";
+import { initDashboard, updateAgents, addAgentFromTask, completeAgent, type Agent } from "./dashboard";
+import { openWebView, closeWebView } from "./webview";
 
 type AppState = "idle" | "listening" | "thinking" | "speaking";
 
@@ -20,6 +22,7 @@ const _wsProto    = window.location.protocol === "https:" ? "wss:" : "ws:";
 const socket      = createSocket(`${_wsProto}//${window.location.host}/ws/voice`);
 const audioPlayer = createAudioPlayer();
 const voiceInput  = createVoiceInput();
+initDashboard();
 
 let appState: AppState = "idle";
 let isMuted = false;
@@ -69,6 +72,7 @@ audioPlayer.onFinished(() => transition("idle"));
 
 voiceInput.onTranscript((text) => {
   audioPlayer.stop();
+  closeWebView().catch(() => {});
   socket.send({ type: "transcript", text, isFinal: true });
   transition("thinking");
 });
@@ -96,8 +100,16 @@ socket.onMessage((msg) => {
     }
   } else if (msg.type === "tts_fallback") {
     showToast(msg.message as string, 4000);
+  } else if (msg.type === "task_spawned") {
+    addAgentFromTask(msg.task_id as string, msg.prompt as string);
+    showToast(`→ ${(msg.prompt as string).slice(0, 40)}`, 2000);
   } else if (msg.type === "task_complete") {
+    completeAgent(msg.task_id as string ?? "", msg.name as string ?? "");
     showToast(`✓ ${msg.name} done`, 3000);
+  } else if (msg.type === "agent_status") {
+    updateAgents(msg.agents as Agent[]);
+  } else if (msg.type === "open_webview") {
+    openWebView(msg.url as string).catch(() => {});
   } else if (msg.type === "action_queued") {
     showToast(`→ ${msg.action}`, 2000);
   }
