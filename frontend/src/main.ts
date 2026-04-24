@@ -1,0 +1,187 @@
+import { createOrb, type OrbState } from "./orb";
+import { createSocket } from "./ws";
+import { createVoiceInput, createAudioPlayer } from "./voice";
+
+type AppState = "idle" | "listening" | "thinking" | "speaking";
+
+const canvas      = document.getElementById("orb-canvas")  as HTMLCanvasElement;
+const statusEl    = document.getElementById("status-text") as HTMLDivElement;
+const errorEl     = document.getElementById("error-text")  as HTMLDivElement;
+const btnMute     = document.getElementById("btn-mute")    as HTMLButtonElement;
+const btnMenu     = document.getElementById("btn-menu")    as HTMLButtonElement;
+const menuDrop    = document.getElementById("menu-dropdown") as HTMLDivElement;
+const btnRestart  = document.getElementById("btn-restart") as HTMLButtonElement;
+const btnFixSelf  = document.getElementById("btn-fix-self") as HTMLButtonElement;
+
+const orb         = createOrb(canvas);
+const socket      = createSocket("ws://localhost:8340/ws/voice");
+const audioPlayer = createAudioPlayer();
+const voiceInput  = createVoiceInput();
+
+let appState: AppState = "idle";
+let isMuted = false;
+let hasEverConnected = false;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+// ── State machine ─────────────────────────────────────────────────────────────
+
+function transition(next: AppState) {
+  if (appState === next) return;
+  appState = next;
+
+  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+
+  const orbMap: Record<AppState, OrbState> = {
+    idle: "idle", listening: "listening", thinking: "thinking", speaking: "speaking",
+  };
+  orb.setState(orbMap[next]);
+
+  const labels: Record<AppState, string> = {
+    idle: "", listening: "listening", thinking: "thinking...", speaking: "",
+  };
+  statusEl.textContent = labels[next];
+
+  switch (next) {
+    case "idle":
+      // 800ms delay before resuming mic — lets audio dissipate so we don't echo
+      idleTimer = setTimeout(() => {
+        if (!isMuted) voiceInput.resume();
+      }, 800);
+      break;
+    case "listening":
+      if (!isMuted) voiceInput.resume();
+      break;
+    case "thinking":
+    case "speaking":
+      voiceInput.pause();
+      break;
+  }
+}
+
+// ── Audio player callbacks ────────────────────────────────────────────────────
+
+audioPlayer.onFinished(() => transition("idle"));
+
+// ── Voice input ───────────────────────────────────────────────────────────────
+
+voiceInput.onTranscript((text) => {
+  audioPlayer.stop();
+  socket.send({ type: "transcript", text, isFinal: true });
+  transition("thinking");
+});
+
+voiceInput.onError((msg) => showError(msg));
+
+// ── WebSocket messages ────────────────────────────────────────────────────────
+
+socket.onMessage((msg) => {
+  if (msg.type === "audio") {
+    if (msg.data) {
+      transition("speaking");
+      audioPlayer.enqueue(msg.data as string);
+      if (msg.text) statusEl.textContent = msg.text as string;
+    } else {
+      transition("idle");
+    }
+  } else if (msg.type === "status") {
+    const state = msg.state as string;
+    if (state === "thinking" || state === "working") {
+      transition("thinking");
+      if (state === "working") statusEl.textContent = "working...";
+    } else if (state === "idle") {
+      if (appState !== "speaking") transition("idle");
+    }
+  } else if (msg.type === "tts_fallback") {
+    showToast(msg.message as string, 4000);
+  } else if (msg.type === "task_complete") {
+    showToast(`✓ ${msg.name} done`, 3000);
+  } else if (msg.type === "action_queued") {
+    showToast(`→ ${msg.action}`, 2000);
+  }
+});
+
+// ── Connection ────────────────────────────────────────────────────────────────
+
+socket.onConnectionChange((connected) => {
+  if (connected) {
+    if (hasEverConnected) showToast("✓ reconnected", 2000);
+    hasEverConnected = true;
+    if (!isMuted) voiceInput.start();
+    transition("listening");
+  } else if (hasEverConnected) {
+    statusEl.textContent = "reconnecting to JARVIS...";
+    voiceInput.pause();
+    transition("idle");
+  }
+});
+
+// ── Controls ──────────────────────────────────────────────────────────────────
+
+btnMute.addEventListener("click", () => {
+  isMuted = !isMuted;
+  btnMute.classList.toggle("muted", isMuted);
+  if (isMuted) {
+    voiceInput.pause();
+  } else {
+    voiceInput.resume();
+  }
+});
+
+btnMenu.addEventListener("click", (e) => {
+  e.stopPropagation();
+  menuDrop.style.display = menuDrop.style.display === "none" ? "block" : "none";
+});
+
+document.addEventListener("click", () => {
+  menuDrop.style.display = "none";
+});
+
+btnRestart.addEventListener("click", async () => {
+  menuDrop.style.display = "none";
+  await fetch("/api/restart", { method: "POST" });
+  showToast("restarting...", 4000);
+  setTimeout(() => window.location.reload(), 4000);
+});
+
+btnFixSelf.addEventListener("click", () => {
+  menuDrop.style.display = "none";
+  socket.send({ type: "fix_self" });
+});
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+
+function showError(msg: string) {
+  errorEl.textContent = msg;
+  errorEl.classList.add("visible");
+  setTimeout(() => errorEl.classList.remove("visible"), 5000);
+}
+
+let activeToast: HTMLDivElement | null = null;
+
+function showToast(msg: string, durationMs: number) {
+  activeToast?.remove();
+  const el = document.createElement("div");
+  el.className = "jarvis-toast";
+  el.textContent = msg;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add("visible"));
+  activeToast = el;
+  setTimeout(() => {
+    el.classList.remove("visible");
+    setTimeout(() => el.remove(), 300);
+    if (activeToast === el) activeToast = null;
+  }, durationMs);
+}
+
+// ── Startup ───────────────────────────────────────────────────────────────────
+
+// Connect analyser to orb
+orb.setAnalyser(audioPlayer.getAnalyser());
+
+// Ensure audio context is unlocked
+audioPlayer.ensureUnlocked();
+
+// Auto-unlock on any interaction
+["click", "keydown", "touchstart"].forEach((ev) =>
+  document.addEventListener(ev, () => audioPlayer.ensureUnlocked(), { once: true })
+);
