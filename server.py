@@ -71,6 +71,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.on_event("startup")
+async def _on_startup():
+    asyncio.create_task(_broadcast_agent_status())
+
+
 # ── REST: health ─────────────────────────────────────────────────────────────
 @app.get("/api/health")
 async def health():
@@ -442,6 +448,24 @@ def _fire_and_forget(coro) -> asyncio.Task:
     return task
 
 
+async def _broadcast_agent_status() -> None:
+    """Broadcast agent status to all connected clients every 2s when any agent is running."""
+    while True:
+        await asyncio.sleep(2)
+        if not _active_websockets or not _agent_registry:
+            continue
+        if not any(a["status"] == "running" for a in _agent_registry):
+            continue
+        msg = json.dumps({"type": "agent_status", "agents": _agents_for_broadcast()})
+        dead: set = set()
+        for ws in list(_active_websockets):
+            try:
+                await ws.send_text(msg)
+            except Exception:
+                dead.add(ws)
+        _active_websockets -= dead
+
+
 # ── Screen vision ─────────────────────────────────────────────────────────────
 
 async def _describe_screenshot(image_bytes: bytes) -> str:
@@ -612,9 +636,9 @@ async def _dispatch_action(ws: WebSocket, action: dict, session: SessionState) -
             await ws.send_json({"type": "action_queued", "action": "REMEMBER", "target": payload[:60]})
 
         elif tag == "BROWSE":
-            from actions import open_browser
-            await asyncio.to_thread(open_browser, payload)
-            await ws.send_json({"type": "action_queued", "action": "BROWSE", "target": payload})
+            url = payload.strip()
+            await ws.send_json({"type": "open_webview", "url": url})
+            await ws.send_json({"type": "action_queued", "action": "BROWSE", "target": url})
 
         elif tag == "OPEN_APP":
             from actions import open_app
@@ -651,6 +675,9 @@ async def _dispatch_action(ws: WebSocket, action: dict, session: SessionState) -
                 result = await asyncio.to_thread(research, payload)
                 summary = result.summary[:500] if result.summary else f"No results for: {payload}"
                 await asyncio.to_thread(create_note, summary, topic=f"Research: {payload[:40]}")
+                first_url = result.sources[0].url if result.sources else ""
+                if first_url:
+                    await ws.send_json({"type": "open_webview", "url": first_url})
                 await ws.send_json({"type": "action_queued", "action": "RESEARCH", "target": payload[:60]})
             except Exception as e:
                 print(f"[Dispatch] RESEARCH error: {e}")
@@ -1105,6 +1132,32 @@ class SessionState:
 _active_websockets: set[WebSocket] = set()
 _last_connection_time: float = 0.0
 
+_agent_registry: list[dict] = []
+_AGENT_MAX = 20
+
+
+def _agent_set_status(agent_id: str, status: str, output: str = "") -> None:
+    for a in _agent_registry:
+        if a["id"] == agent_id:
+            a["status"] = status
+            if output:
+                a["output"] = output[-2000:]
+            return
+
+
+def _agents_for_broadcast() -> list[dict]:
+    now = time.time()
+    return [
+        {
+            "id": a["id"],
+            "name": a["name"],
+            "status": a["status"],
+            "elapsed": int(now - a["started"]),
+            "output": (a.get("output", "") or "")[-500:],
+        }
+        for a in _agent_registry[-10:]
+    ]
+
 # ── Computer Use runner ───────────────────────────────────────────────────────
 
 async def _run_computer_use(ws: WebSocket, instruction: str) -> None:
@@ -1137,6 +1190,15 @@ async def _run_work_session(ws: WebSocket, prompt: str) -> None:
 
     session = WorkSession()
     session.start(project_dir, name)
+    _agent_registry.append({
+        "id": name,
+        "name": f"Claude Code — {name}",
+        "status": "running",
+        "started": time.time(),
+        "output": "",
+    })
+    if len(_agent_registry) > _AGENT_MAX:
+        _agent_registry.pop(0)
 
     await ws.send_json({"type": "status", "state": "working"})
     await ws.send_json({"type": "task_spawned", "task_id": name, "prompt": prompt[:80]})
@@ -1144,12 +1206,14 @@ async def _run_work_session(ws: WebSocket, prompt: str) -> None:
 
     try:
         result = await asyncio.to_thread(session.send, prompt)
+        _agent_set_status(name, "done", result)
         summary = result[:150] + "..." if len(result) > 150 else result
         await ws.send_json({"type": "task_complete", "name": name, "summary": summary})
         speech = f"Done, sir. {summary[:100]}"
         await speak_chunked(ws, speech)
     except Exception as e:
         print(f"[Build] Error: {e}")
+        _agent_set_status(name, "failed")
         await speak_chunked(ws, "The build ran into a problem, sir. Check the terminal.")
 
 
@@ -1166,17 +1230,29 @@ async def _run_work_session_ado(ws: WebSocket, prompt: str, working_dir: str, it
         await speak_chunked(ws, "Couldn't start Claude Code, sir. Check the project folder.")
         return
 
+    _agent_registry.append({
+        "id": name,
+        "name": f"Claude Code — {Path(working_dir).name}",
+        "status": "running",
+        "started": time.time(),
+        "output": "",
+    })
+    if len(_agent_registry) > _AGENT_MAX:
+        _agent_registry.pop(0)
+
     await ws.send_json({"type": "status", "state": "working"})
     await ws.send_json({"type": "task_spawned", "task_id": name, "prompt": prompt[:80]})
     print(f"[ADO] Starting Claude Code for {item.type} #{item.id} in {working_dir}")
 
     try:
         result = await asyncio.to_thread(session.send, prompt)
+        _agent_set_status(name, "done", result)
         summary = result[:150] + "..." if len(result) > 150 else result
         await ws.send_json({"type": "task_complete", "name": name, "summary": summary})
         await speak_chunked(ws, f"Done with {item.type} {item.id}, sir. {summary[:80]}")
     except Exception as e:
         print(f"[ADO] Session error: {e}")
+        _agent_set_status(name, "failed")
         await speak_chunked(ws, "The Claude Code session ran into a problem, sir.")
 
 
