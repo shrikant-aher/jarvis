@@ -402,24 +402,25 @@ async def generate_response(
     system = "\n".join(system_parts)
     messages = history[-20:] + [{"role": "user", "content": text}]
 
-    full_text = ""
+    def _do_stream() -> str:
+        result = ""
+        with anthropic_client.messages.stream(
+            model="claude-sonnet-4-6",
+            max_tokens=1024,
+            system=system,
+            messages=messages,
+        ) as stream:
+            for chunk in stream.text_stream:
+                result += chunk
+            try:
+                usage = stream.get_final_message().usage
+                log_usage("api", usage.input_tokens, usage.output_tokens)
+            except Exception:
+                pass
+        return result
+
     try:
-        def _stream():
-            nonlocal full_text
-            with anthropic_client.messages.stream(
-                model="claude-sonnet-4-6",
-                max_tokens=1024,
-                system=system,
-                messages=messages,
-            ) as stream:
-                for chunk in stream.text_stream:
-                    full_text += chunk
-                try:
-                    usage = stream.get_final_message().usage
-                    log_usage("api", usage.input_tokens, usage.output_tokens)
-                except Exception:
-                    pass
-        await asyncio.to_thread(_stream)
+        full_text = await asyncio.to_thread(_do_stream)
     except Exception as e:
         print(f"[LLM] Error: {e}")
         full_text = "My apologies — a brief hiccup on the line, sir."
@@ -574,6 +575,10 @@ async def speak_chunked(
             if provider == "say":
                 cloud_failed = True
                 await ws.send_json({"type": "tts_fallback", "message": "switching to local voice"})
+                if first_chunk:
+                    ui_text = full_text_for_ui or text
+                    await ws.send_json({"type": "text", "text": ui_text})
+                    first_chunk = False
                 await _synthesize_say(chunk_val)
             elif audio_bytes:
                 b64 = base64.b64encode(audio_bytes).decode()
@@ -585,6 +590,10 @@ async def speak_chunked(
             else:
                 cloud_failed = True
                 await ws.send_json({"type": "tts_fallback", "message": "switching to local voice"})
+                if first_chunk:
+                    ui_text = full_text_for_ui or text
+                    await ws.send_json({"type": "text", "text": ui_text})
+                    first_chunk = False
                 await _synthesize_say(chunk_val)
         else:
             await _synthesize_say(chunk_val)
