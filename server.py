@@ -585,6 +585,101 @@ async def speak_chunked(
     return True
 
 
+# ── Session state ─────────────────────────────────────────────────────────────
+
+@dataclass
+class SessionState:
+    history: list[dict] = field(default_factory=list)
+    last_response: str = ""
+    session_summary: str = ""
+    turn_count: int = 0
+
+
+# ── WebSocket handler ─────────────────────────────────────────────────────────
+
+@app.websocket("/ws/voice")
+async def websocket_voice(websocket: WebSocket):
+    await websocket.accept()
+    session = SessionState()
+    print("[WS] Client connected")
+
+    try:
+        while True:
+            data = await websocket.receive_json()
+            msg_type = data.get("type", "")
+
+            if msg_type == "transcript":
+                text = data.get("text", "").strip()
+                if text:
+                    await _handle_message(websocket, session, text)
+
+            elif msg_type == "audio_data":
+                b64 = data.get("data", "")
+                if b64:
+                    audio_bytes = base64.b64decode(b64)
+                    text = await transcribe_audio(audio_bytes)
+                    if text:
+                        await _handle_message(websocket, session, text)
+
+            elif msg_type == "fix_self":
+                await speak_chunked(
+                    websocket,
+                    "Running self-diagnostics, sir. One moment.",
+                )
+                await websocket.send_json({"type": "status", "state": "idle"})
+
+    except WebSocketDisconnect:
+        print("[WS] Client disconnected")
+    except Exception as e:
+        print(f"[WS] Error: {e}")
+
+
+async def _handle_message(websocket: WebSocket, session: SessionState, text: str):
+    """Process one user message: echo-filter → LLM → TTS → memory extraction."""
+    # Echo filter
+    if is_echo(text, session.last_response):
+        print(f"[WS] Echo discarded: {text[:60]}")
+        return
+
+    # STT corrections
+    text = apply_stt_corrections(text)
+    print(f"[WS] User: {text}")
+
+    # Signal thinking
+    await websocket.send_json({"type": "status", "state": "thinking"})
+
+    # Generate response
+    response = await generate_response(
+        text,
+        session.history,
+        session.last_response,
+        session.session_summary,
+    )
+    print(f"[WS] JARVIS: {response[:80]}...")
+
+    # Strip markdown for TTS
+    speech_text = strip_markdown(response)
+
+    # Deliver speech
+    await speak_chunked(websocket, speech_text, full_text_for_ui=response)
+
+    # Update session state
+    session.history.append({"role": "user", "content": text})
+    session.history.append({"role": "assistant", "content": response})
+    session.last_response = response
+    session.turn_count += 1
+
+    # Rolling session summary every 5 turns when history is large
+    if session.turn_count % 5 == 0 and len(session.history) > 20:
+        asyncio.create_task(_update_session_summary(session))
+
+    # Extract memories asynchronously (fire-and-forget)
+    if len(text) > 15 and anthropic_client:
+        asyncio.create_task(extract_memories(text, response, anthropic_client))
+
+    await websocket.send_json({"type": "status", "state": "idle"})
+
+
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
