@@ -160,3 +160,42 @@ def test_api_wake_accepts_correct_key(monkeypatch):
     resp = client.post("/api/wake", headers={"X-Jarvis-Wake-Key": "secret123"})
     assert resp.status_code == 200
     assert "clients" in resp.json()
+
+
+# ── /api/ambient endpoints ────────────────────────────────────────────────────
+
+def test_api_ambient_list_no_dir_configured(monkeypatch):
+    monkeypatch.setattr(server, "JARVIS_AMBIENT_DIR", server.Path(""))
+    client = TestClient(server.app)
+    resp = client.get("/api/ambient/list")
+    assert resp.status_code == 200
+    assert resp.json()["files"] == []
+
+
+def test_api_ambient_list_with_files(monkeypatch, tmp_path):
+    (tmp_path / "rain.mp3").write_bytes(b"fake_audio")
+    (tmp_path / "birds.ogg").write_bytes(b"fake_audio2")
+    monkeypatch.setattr(server, "JARVIS_AMBIENT_DIR", tmp_path)
+    client = TestClient(server.app)
+    resp = client.get("/api/ambient/list")
+    assert resp.status_code == 200
+    files = resp.json()["files"]
+    assert "rain.mp3" in files
+    assert "birds.ogg" in files
+
+
+def test_api_ambient_file_not_found(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "JARVIS_AMBIENT_DIR", tmp_path)
+    client = TestClient(server.app)
+    resp = client.get("/api/ambient/nonexistent.mp3")
+    assert resp.status_code == 404
+
+
+def test_api_ambient_file_serves(monkeypatch, tmp_path):
+    audio_bytes = b"fake_mp3_data"
+    (tmp_path / "nature.mp3").write_bytes(audio_bytes)
+    monkeypatch.setattr(server, "JARVIS_AMBIENT_DIR", tmp_path)
+    client = TestClient(server.app)
+    resp = client.get("/api/ambient/nature.mp3")
+    assert resp.status_code == 200
+    assert resp.content == audio_bytes

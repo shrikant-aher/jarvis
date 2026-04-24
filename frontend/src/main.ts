@@ -106,10 +106,12 @@ socket.onMessage((msg) => {
 
 socket.onConnectionChange((connected) => {
   if (connected) {
+    const isFirstConnect = !hasEverConnected;
     if (hasEverConnected) showToast("✓ reconnected", 2000);
     hasEverConnected = true;
     if (!isMuted) voiceInput.start();
     transition("listening");
+    if (isFirstConnect) startAmbient();
   } else if (hasEverConnected) {
     statusEl.textContent = "reconnecting to JARVIS...";
     voiceInput.pause();
@@ -192,5 +194,24 @@ audioPlayer.ensureUnlocked();
 ["click", "keydown", "touchstart"].forEach((ev) =>
   document.addEventListener(ev, () => audioPlayer.ensureUnlocked(), { once: true })
 );
+
+// ── Ambient audio ─────────────────────────────────────────────────────────────
+
+let ambientAudio: HTMLAudioElement | null = null;
+
+async function startAmbient() {
+  if (localStorage.getItem("jarvis_ambient") === "off") return;
+  try {
+    const data = await fetch("/api/ambient/list").then(r => r.json());
+    if (!data.files || data.files.length === 0) return;
+    const files: string[] = data.files;
+    const file = files[Math.floor(Math.random() * files.length)];
+    ambientAudio = new Audio(`/api/ambient/${encodeURIComponent(file)}`);
+    ambientAudio.loop = true;
+    const vol = parseFloat(localStorage.getItem("jarvis_ambient_vol") ?? "0.08");
+    ambientAudio.volume = Math.min(1, Math.max(0, vol));
+    ambientAudio.play().catch(() => {});  // silently fail if autoplay blocked
+  } catch { /* ambient dir not configured */ }
+}
 
 setTimeout(checkFirstTimeSetup, 2000);

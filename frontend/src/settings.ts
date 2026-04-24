@@ -40,6 +40,9 @@ function dot(ok: boolean) {
 }
 
 function buildHTML(status: Record<string,unknown>, prefs: Record<string,string>) {
+  const savedLang = localStorage.getItem("jarvis_lang") ?? "en";
+  const ambientOn = localStorage.getItem("jarvis_ambient") !== "off";
+  const ambientVol = localStorage.getItem("jarvis_ambient_vol") ?? "0.08";
   return `
 <section class="settings-section">
   <h3>API Keys</h3>
@@ -72,6 +75,27 @@ function buildHTML(status: Record<string,unknown>, prefs: Record<string,string>)
   </label>
   <button class="settings-btn" id="btn-save-prefs">Save Preferences</button>
   <span id="prefs-saved" style="display:none;color:var(--accent);margin-left:8px">✓ Saved</span>
+</section>
+<section class="settings-section">
+  <h3>Language & Ambient</h3>
+  <label class="settings-label">STT Language
+    <select class="settings-input" id="stt-language">
+      <option value="en" ${savedLang === "en" ? "selected" : ""}>English</option>
+      <option value="cs" ${savedLang === "cs" ? "selected" : ""}>Czech (česky)</option>
+      <option value="de" ${savedLang === "de" ? "selected" : ""}>German</option>
+      <option value="fr" ${savedLang === "fr" ? "selected" : ""}>French</option>
+      <option value="es" ${savedLang === "es" ? "selected" : ""}>Spanish</option>
+      <option value="auto" ${savedLang === "auto" ? "selected" : ""}>Auto-detect</option>
+    </select>
+  </label>
+  <button class="settings-btn" id="btn-set-language" style="margin-bottom:12px">Apply Language</button>
+  <label class="settings-label" style="flex-direction:row;align-items:center;gap:10px">
+    <input type="checkbox" id="ambient-toggle" ${ambientOn ? "checked" : ""}/>
+    Enable ambient audio
+  </label>
+  <label class="settings-label">Volume
+    <input type="range" id="ambient-vol" min="0" max="1" step="0.01" value="${ambientVol}" style="accent-color:var(--accent)"/>
+  </label>
 </section>
 <section class="settings-section">
   <h3>System Info</h3>
@@ -159,6 +183,25 @@ function wireEvents(_status: Record<string,unknown>, _prefs: Record<string,strin
     const saved = document.getElementById("prefs-saved")!;
     saved.style.display = "inline";
     setTimeout(() => { saved.style.display = "none"; }, 2000);
+  });
+
+  // Language picker
+  document.getElementById("btn-set-language")?.addEventListener("click", () => {
+    const sel = (document.getElementById("stt-language") as HTMLSelectElement).value;
+    localStorage.setItem("jarvis_lang", sel);
+  });
+
+  // Ambient toggle + volume
+  document.getElementById("ambient-toggle")?.addEventListener("change", (e) => {
+    const on = (e.target as HTMLInputElement).checked;
+    localStorage.setItem("jarvis_ambient", on ? "on" : "off");
+  });
+  document.getElementById("ambient-vol")?.addEventListener("input", (e) => {
+    const vol = (e.target as HTMLInputElement).value;
+    localStorage.setItem("jarvis_ambient_vol", vol);
+    if ((window as any)._jarvisAmbient) {
+      (window as any)._jarvisAmbient.volume = parseFloat(vol);
+    }
   });
 }
 

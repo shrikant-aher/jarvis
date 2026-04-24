@@ -50,6 +50,7 @@ ELEVENLABS_API_KEY   = os.getenv("ELEVENLABS_API_KEY", "")
 GROQ_API_KEY         = os.getenv("GROQ_API_KEY", "")
 GROQ_STT_LANGUAGE    = os.getenv("GROQ_STT_LANGUAGE", "en")
 JARVIS_WAKE_KEY      = os.getenv("JARVIS_WAKE_KEY", "")
+JARVIS_AMBIENT_DIR   = Path(os.getenv("JARVIS_AMBIENT_DIR", ""))
 FISH_API_KEY         = os.getenv("FISH_API_KEY", "")
 
 # ── FastAPI app ──────────────────────────────────────────────────────────────
@@ -1440,6 +1441,35 @@ async def settings_test_fish(request: Request):
         return {"ok": resp.status_code == 200}
     except Exception as e:
         return {"ok": False, "error": str(e)[:100]}
+
+
+# ── REST: ambient audio ───────────────────────────────────────────────────────
+
+@app.get("/api/ambient/list")
+async def api_ambient_list():
+    """Return list of audio files in JARVIS_AMBIENT_DIR."""
+    if not JARVIS_AMBIENT_DIR or not JARVIS_AMBIENT_DIR.is_dir():
+        return {"files": [], "enabled": False}
+    exts = {".mp3", ".wav", ".ogg", ".m4a", ".flac"}
+    files = sorted(
+        f.name for f in JARVIS_AMBIENT_DIR.iterdir()
+        if f.is_file() and f.suffix.lower() in exts
+    )
+    return {"files": files, "enabled": True}
+
+
+@app.get("/api/ambient/{filename}")
+async def api_ambient_file(filename: str):
+    """Serve a single ambient audio file."""
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+    if not JARVIS_AMBIENT_DIR or not JARVIS_AMBIENT_DIR.is_dir():
+        raise HTTPException(status_code=404, detail="Ambient directory not configured")
+    safe_name = Path(filename).name  # strip any directory traversal
+    file_path = JARVIS_AMBIENT_DIR / safe_name
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(str(file_path))
 
 
 # ── REST: wake ────────────────────────────────────────────────────────────────
