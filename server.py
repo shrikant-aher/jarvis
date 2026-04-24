@@ -587,6 +587,25 @@ async def _dispatch_action(ws: WebSocket, action: dict) -> None:
             msg = parts[1] if len(parts) > 1 else payload
             _fire_and_forget(_telegram_notify_task(msg, priority=priority))
 
+        elif tag == "RESEARCH":
+            try:
+                from browser import research
+                result = await asyncio.to_thread(research, payload)
+                summary = result.summary[:500] if result.summary else f"No results for: {payload}"
+                await asyncio.to_thread(create_note, summary, topic=f"Research: {payload[:40]}")
+                await ws.send_json({"type": "action_queued", "action": "RESEARCH", "target": payload[:60]})
+            except Exception as e:
+                print(f"[Dispatch] RESEARCH error: {e}")
+
+        elif tag == "SCREEN":
+            try:
+                from actions import take_screenshot
+                image_bytes = await asyncio.to_thread(take_screenshot)
+                description = await _describe_screenshot(image_bytes)
+                await speak_chunked(ws, description)
+            except Exception as e:
+                print(f"[Dispatch] SCREEN error: {e}")
+
         else:
             print(f"[Dispatch] Unhandled action tag: {tag}")
 
