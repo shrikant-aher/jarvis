@@ -64,6 +64,67 @@ export function showBriefingCard(data: BriefingData): void {
   dismissTimer = setTimeout(hideBriefingCard, DISMISS_MS);
 }
 
+const SYSTEM_LABELS: Record<string, string> = {
+  weather:  "Weather",
+  market:   "Markets",
+  calendar: "Calendar",
+  email:    "Email",
+  system:   "System",
+};
+
+export function showBootCard(systems: string[]): void {
+  const card = document.getElementById("briefing-card");
+  if (!card) return;
+
+  const dateEl    = document.getElementById("briefing-date");
+  const timeEl    = document.getElementById("briefing-time");
+  const weatherEl = document.getElementById("briefing-weather");
+  const tickersEl = document.getElementById("briefing-tickers");
+  const newsEl    = document.getElementById("briefing-news");
+
+  const now = new Date();
+  if (dateEl) dateEl.textContent = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  if (timeEl) timeEl.textContent = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (weatherEl) weatherEl.textContent = "";
+  if (newsEl) newsEl.innerHTML = "";
+
+  if (tickersEl) {
+    tickersEl.innerHTML = "";
+    tickersEl.style.flexDirection = "column";
+    tickersEl.style.gap = "0";
+    for (const sys of systems) {
+      const row = document.createElement("div");
+      row.className = "boot-row";
+      row.id = `boot-row-${sys}`;
+      row.innerHTML =
+        `<span class="boot-icon pending" id="boot-icon-${sys}">⟳</span>` +
+        `<span class="boot-detail" id="boot-detail-${sys}">${esc(SYSTEM_LABELS[sys] ?? sys)}</span>`;
+      tickersEl.appendChild(row);
+    }
+  }
+
+  card.classList.remove("briefing-hidden");
+  if (dismissTimer) { clearTimeout(dismissTimer); dismissTimer = null; }
+  dismissTimer = setTimeout(hideBriefingCard, 30_000);
+}
+
+export function updateBootRow(system: string, status: "ok" | "error", detail: string): void {
+  const icon     = document.getElementById(`boot-icon-${system}`);
+  const detailEl = document.getElementById(`boot-detail-${system}`);
+  if (!icon || !detailEl) return;
+
+  icon.classList.remove("pending");
+  if (status === "ok") {
+    icon.classList.add("ok");
+    icon.textContent = "✓";
+    detailEl.textContent = detail;
+  } else {
+    icon.classList.add("error");
+    icon.textContent = "⚠";
+    detailEl.textContent = "unavailable";
+  }
+}
+
 export function hideBriefingCard(): void {
   if (dismissTimer) { clearTimeout(dismissTimer); dismissTimer = null; }
   document.getElementById("briefing-card")?.classList.add("briefing-hidden");
