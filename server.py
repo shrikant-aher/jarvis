@@ -368,7 +368,12 @@ from memory import (
     extract_memories,
     get_open_tasks,
     format_tasks_for_voice,
+    create_task,
+    complete_task,
+    create_note,
+    remember,
 )
+from telegram_notify import notify_task as _telegram_notify_task
 
 
 # ── Context cache ─────────────────────────────────────────────────────────────
@@ -391,6 +396,148 @@ def _fire_and_forget(coro) -> asyncio.Task:
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
     return task
+
+
+# ── Fast action handler ────────────────────────────────────────────────────────
+
+async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
+    """Handle fast-path actions from detect_action_fast. Returns True if handled."""
+    tag = action.get("action", "")
+
+    if tag == "CALENDAR_QUERY":
+        try:
+            from calendar_access import get_todays_events, format_schedule_summary
+            events = await asyncio.to_thread(get_todays_events)
+            speech = format_schedule_summary(events)
+        except Exception:
+            speech = "Calendar isn't responding at the moment, sir."
+        await speak_chunked(ws, speech)
+        await ws.send_json({"type": "status", "state": "idle"})
+        return True
+
+    elif tag == "MAIL_QUERY":
+        try:
+            from mail_access import get_unread_count, format_unread_summary
+            unread = await asyncio.to_thread(get_unread_count)
+            speech = format_unread_summary(unread)
+        except Exception:
+            speech = "Mail isn't responding at the moment, sir."
+        await speak_chunked(ws, speech)
+        await ws.send_json({"type": "status", "state": "idle"})
+        return True
+
+    elif tag == "TASK_QUERY":
+        tasks = await asyncio.to_thread(get_open_tasks)
+        speech = format_tasks_for_voice(tasks)
+        await speak_chunked(ws, speech)
+        await ws.send_json({"type": "status", "state": "idle"})
+        return True
+
+    elif tag == "USAGE_QUERY":
+        records = _read_usage_log()
+        today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        summary = _summarize_usage(records, today_start)
+        cost = summary["cost_usd"]
+        inp = summary["input_tokens"]
+        out = summary["output_tokens"]
+        speech = f"Today's API usage: {inp:,} input and {out:,} output tokens, costing ${cost:.4f} USD, sir."
+        await speak_chunked(ws, speech)
+        await ws.send_json({"type": "status", "state": "idle"})
+        return True
+
+    elif tag == "OPEN_APP":
+        payload = action.get("payload", "")
+        try:
+            from actions import open_app
+            result = await asyncio.to_thread(open_app, payload.title())
+            speech = result.get("confirmation", f"Opening {payload}, sir.")
+        except Exception:
+            speech = f"Opening {payload}, sir."
+        await speak_chunked(ws, speech)
+        await ws.send_json({"type": "status", "state": "idle"})
+        return True
+
+    return False
+
+
+# ── Action dispatcher ──────────────────────────────────────────────────────────
+
+async def _dispatch_action(ws: WebSocket, action: dict) -> None:
+    """Dispatch a parsed [ACTION:TAG] payload after TTS delivery."""
+    tag = action.get("action", "")
+    payload = action.get("payload", "")
+
+    try:
+        if tag == "ADD_TASK":
+            parts = [p.strip() for p in payload.split("|||")]
+            priority = parts[0] if parts else "medium"
+            title = parts[1] if len(parts) > 1 else payload
+            description = parts[2] if len(parts) > 2 else ""
+            due_date = parts[3] if len(parts) > 3 else ""
+            await asyncio.to_thread(
+                create_task, title, description, priority, due_date, "", "", []
+            )
+            _fire_and_forget(_telegram_notify_task(title, priority=priority, due=due_date))
+            await ws.send_json({"type": "action_queued", "action": "ADD_TASK", "target": title})
+
+        elif tag == "ADD_NOTE":
+            parts = [p.strip() for p in payload.split("|||", 1)]
+            topic = parts[0] if parts else ""
+            content = parts[1] if len(parts) > 1 else payload
+            await asyncio.to_thread(create_note, content, topic=topic)
+            await ws.send_json({"type": "action_queued", "action": "ADD_NOTE", "target": topic})
+
+        elif tag == "COMPLETE_TASK":
+            try:
+                task_id = int(payload.strip())
+                await asyncio.to_thread(complete_task, task_id)
+                await ws.send_json({"type": "action_queued", "action": "COMPLETE_TASK", "target": str(task_id)})
+            except (ValueError, Exception) as e:
+                print(f"[Dispatch] COMPLETE_TASK error: {e}")
+
+        elif tag == "REMEMBER":
+            await asyncio.to_thread(remember, payload)
+            await ws.send_json({"type": "action_queued", "action": "REMEMBER", "target": payload[:60]})
+
+        elif tag == "BROWSE":
+            from actions import open_browser
+            await asyncio.to_thread(open_browser, payload)
+            await ws.send_json({"type": "action_queued", "action": "BROWSE", "target": payload})
+
+        elif tag == "OPEN_APP":
+            from actions import open_app
+            await asyncio.to_thread(open_app, payload)
+            await ws.send_json({"type": "action_queued", "action": "OPEN_APP", "target": payload})
+
+        elif tag == "OPEN_CALENDAR":
+            from actions import open_app
+            await asyncio.to_thread(open_app, "Calendar")
+            await ws.send_json({"type": "action_queued", "action": "OPEN_CALENDAR", "target": "Calendar"})
+
+        elif tag == "OPEN_TERMINAL":
+            from actions import open_terminal
+            await asyncio.to_thread(open_terminal)
+            await ws.send_json({"type": "action_queued", "action": "OPEN_TERMINAL", "target": ""})
+
+        elif tag == "CREATE_NOTE":
+            parts = [p.strip() for p in payload.split("|||", 1)]
+            title = parts[0] if parts else ""
+            body = parts[1] if len(parts) > 1 else ""
+            from notes_access import create_apple_note
+            await asyncio.to_thread(create_apple_note, title, body)
+            await ws.send_json({"type": "action_queued", "action": "CREATE_NOTE", "target": title})
+
+        elif tag == "TELEGRAM":
+            parts = [p.strip() for p in payload.split("|||", 1)]
+            priority = parts[0] if parts else "medium"
+            msg = parts[1] if len(parts) > 1 else payload
+            _fire_and_forget(_telegram_notify_task(msg, priority=priority))
+
+        else:
+            print(f"[Dispatch] Unhandled action tag: {tag}")
+
+    except Exception as e:
+        print(f"[Dispatch] {tag} error: {e}")
 
 
 def _refresh_context_loop():
@@ -758,7 +905,7 @@ async def websocket_voice(websocket: WebSocket):
 
 
 async def _handle_message(websocket: WebSocket, session: SessionState, text: str):
-    """Process one user message: echo-filter → LLM → TTS → memory extraction."""
+    """Process one user message: echo-filter → fast-path → LLM → TTS → action dispatch → memory."""
     # Echo filter
     if is_echo(text, session.last_response):
         print(f"[WS] Echo discarded: {text[:60]}")
@@ -771,21 +918,37 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
     # Signal thinking
     await websocket.send_json({"type": "status", "state": "thinking"})
 
+    # Fast-path: handle obvious commands without calling LLM
+    fast_action = detect_action_fast(text)
+    if fast_action:
+        handled = await _handle_fast_action(websocket, fast_action)
+        if handled:
+            return
+
     try:
-        # Generate response
+        # Generate LLM response
         response = await generate_response(
             text,
             session.history,
             session.last_response,
             session.session_summary,
         )
-        print(f"[WS] JARVIS: {response[:80] + ('...' if len(response) > 80 else '')}")
+
+        # Extract action tag before stripping markdown
+        speech_text_raw, action = extract_action(response)
+        print(f"[WS] JARVIS: {speech_text_raw[:80] + ('...' if len(speech_text_raw) > 80 else '')}")
+        if action:
+            print(f"[WS] Action: {action['action']} — {action['payload'][:60]}")
 
         # Strip markdown for TTS
-        speech_text = strip_markdown(response)
+        speech_text = strip_markdown(speech_text_raw)
 
         # Deliver speech
         await speak_chunked(websocket, speech_text, full_text_for_ui=response)
+
+        # Dispatch action after speech (fire-and-forget)
+        if action:
+            _fire_and_forget(_dispatch_action(websocket, action))
 
         # Update session state
         session.history.append({"role": "user", "content": text})
@@ -799,7 +962,7 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
         if session.turn_count % 5 == 0 and len(session.history) > 20:
             _fire_and_forget(_update_session_summary(session))
 
-        # Extract memories asynchronously (fire-and-forget)
+        # Extract memories asynchronously
         if len(text) > 15 and anthropic_client:
             _fire_and_forget(extract_memories(text, response, anthropic_client))
 
