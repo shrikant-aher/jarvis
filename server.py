@@ -862,11 +862,51 @@ class SessionState:
 
 # ── WebSocket handler ─────────────────────────────────────────────────────────
 
+# ── WebSocket briefing ────────────────────────────────────────────────────────
+
+async def _send_briefing(ws: WebSocket) -> None:
+    """Send a time-of-day greeting with weather + critical tasks on connect."""
+    try:
+        hour = datetime.now().hour
+        if hour < 12:
+            greeting = "Good morning, sir."
+        elif hour < 17:
+            greeting = "Good afternoon, sir."
+        else:
+            greeting = "Good evening, sir."
+
+        parts = [greeting]
+        if context_cache.weather:
+            parts.append(f"It's {context_cache.weather}.")
+
+        tasks = await asyncio.to_thread(get_open_tasks)
+        critical = [t for t in tasks if t.get("priority") == "critical"]
+        if critical:
+            n = len(critical)
+            parts.append(
+                f"You have {n} critical task{'s' if n > 1 else ''} pending, sir."
+            )
+
+        speech = " ".join(parts)
+        await ws.send_json({"type": "status", "state": "thinking"})
+        await speak_chunked(ws, speech)
+        await ws.send_json({"type": "status", "state": "idle"})
+    except Exception as e:
+        print(f"[WS] Briefing error: {e}")
+
+
 @app.websocket("/ws/voice")
 async def websocket_voice(websocket: WebSocket):
+    global _last_connection_time
     await websocket.accept()
     session = SessionState()
     print("[WS] Client connected")
+
+    # Send briefing greeting if more than 60 seconds since last connection
+    now = time.time()
+    if now - _last_connection_time > 60:
+        _fire_and_forget(_send_briefing(websocket))
+    _last_connection_time = now
 
     try:
         while True:
@@ -973,6 +1013,7 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
 # ── REST: usage ───────────────────────────────────────────────────────────────
 
 _SESSION_START = time.time()
+_last_connection_time: float = 0.0
 
 _INPUT_COST_PER_M  = 3.00   # USD per million input tokens (Sonnet)
 _OUTPUT_COST_PER_M = 15.00  # USD per million output tokens (Sonnet)
