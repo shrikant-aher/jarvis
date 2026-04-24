@@ -11,6 +11,7 @@ import asyncio
 import argparse
 import threading
 import subprocess
+import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -301,13 +302,12 @@ context_cache = _ContextCache()
 
 def _refresh_context_loop():
     """Background daemon thread: refresh weather and screen every 30s."""
-    import urllib.request as _urllib
     while True:
         try:
-            with _urllib.urlopen("https://wttr.in/?format=%l:+%C,+%t", timeout=5) as resp:
+            with urllib.request.urlopen("https://wttr.in/?format=%l:+%C,+%t", timeout=5) as resp:
                 context_cache.weather = resp.read().decode().strip()
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[ctx] weather refresh error: {e}")
 
         try:
             script = 'tell application "System Events" to get name of every process whose visible is true'
@@ -317,8 +317,8 @@ def _refresh_context_loop():
             )
             if result.returncode == 0:
                 context_cache.screen = result.stdout.strip()[:200]
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[ctx] screen refresh error: {e}")
 
         time.sleep(30)
 
@@ -375,13 +375,13 @@ async def generate_response(
             screen_context=context_cache.screen or "unknown",
             calendar_context="",
             mail_context="",
-            active_tasks=format_tasks_for_voice(get_open_tasks()),
+            active_tasks=format_tasks_for_voice(await asyncio.to_thread(get_open_tasks)),
             dispatch_context="",
             known_projects="",
         )
     ]
 
-    mem_ctx = build_memory_context(text)
+    mem_ctx = await asyncio.to_thread(build_memory_context, text)
     if mem_ctx:
         system_parts.append(f"\n\nMEMORY CONTEXT:\n{mem_ctx}")
     if session_summary:
@@ -404,6 +404,11 @@ async def generate_response(
             ) as stream:
                 for chunk in stream.text_stream:
                     full_text += chunk
+                try:
+                    usage = stream.get_final_message().usage
+                    log_usage("api", usage.input_tokens, usage.output_tokens)
+                except Exception:
+                    pass
         await asyncio.to_thread(_stream)
     except Exception as e:
         print(f"[LLM] Error: {e}")
@@ -502,7 +507,7 @@ async def synthesize_speech(text: str) -> tuple[Optional[bytes], str]:
         if audio:
             return audio, "fish"
 
-    await _synthesize_say(text)
+    # Last resort: macOS say — caller (speak_chunked) is responsible for playing
     return None, "say"
 
 
