@@ -538,14 +538,15 @@ html, body {
 
 .boot-icon {
   width: 14px;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-style: normal;
   flex-shrink: 0;
 }
 
 .boot-icon.pending {
   color: rgba(14, 165, 233, 0.4);
-  display: inline-block;
   animation: boot-spin 1s linear infinite;
 }
 
