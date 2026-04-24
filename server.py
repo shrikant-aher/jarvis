@@ -207,6 +207,9 @@ ACTION_TAGS = (
     "RUN_SKILL", "ADD_TASK", "ADD_NOTE", "COMPLETE_TASK", "REMEMBER",
     "CREATE_NOTE", "READ_NOTE", "SCREEN", "OPEN_APP", "TELEGRAM",
     "CREATE_VIDEO", "OPEN_CALENDAR", "SCHEDULE_EVENT", "COMPUTER_USE",
+    "ADO_GET_PRS", "ADO_GET_ITEM", "ADO_MY_ITEMS",
+    "ADO_CREATE", "ADO_UPDATE", "ADO_COMMENT",
+    "ADO_PIPELINE", "ADO_WORK_ON",
 )
 
 _ACTION_PATTERN = re.compile(
@@ -302,6 +305,18 @@ def detect_action_fast(text: str) -> dict | None:
     ):
         if f"open {app}" in t:
             return {"action": "OPEN_APP", "payload": app}
+
+    # ADO
+    import re as _re
+    _num = _re.search(r'\b(\d+)\b', t)
+    if any(k in t for k in ("my prs", "open prs", "pull requests", "my pull requests")):
+        return {"action": "ADO_GET_PRS"}
+    if any(k in t for k in ("my work items", "my ado tasks", "my items in ado", "ado items")):
+        return {"action": "ADO_MY_ITEMS"}
+    if _num and any(k in t for k in ("work on task", "work on item", "work on bug", "start task")):
+        return {"action": "ADO_WORK_ON", "payload": _num.group(1)}
+    if any(k in t for k in ("run the build", "trigger pipeline", "trigger the build", "run pipeline", "deploy staging", "deploy to staging")):
+        return {"action": "ADO_PIPELINE", "payload": "main|||main"}
 
     return None
 
@@ -648,6 +663,105 @@ async def _dispatch_action(ws: WebSocket, action: dict, session: SessionState) -
                 await speak_chunked(ws, description)
             except Exception as e:
                 print(f"[Dispatch] SCREEN error: {e}")
+
+        elif tag == "ADO_GET_PRS":
+            import ado as _ado
+            prs = await _ado.get_my_prs()
+            speech = _ado.format_prs_for_voice(prs)
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_MY_ITEMS":
+            import ado as _ado
+            items = await _ado.get_my_work_items()
+            speech = _ado.format_work_items_for_voice(items)
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_GET_ITEM":
+            import ado as _ado
+            try:
+                item_id = int(payload.strip())
+                item = await _ado.get_work_item(item_id)
+                if item:
+                    speech = f"{item.type} {item.id}: {item.title}. Status: {item.state}."
+                else:
+                    speech = f"Couldn't find work item {item_id}, sir."
+            except ValueError:
+                speech = "I need a numeric work item ID, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_CREATE":
+            import ado as _ado
+            parts = [p.strip() for p in payload.split("|||", 2)]
+            item_type = parts[0] if parts else "Task"
+            title = parts[1] if len(parts) > 1 else payload
+            desc = parts[2] if len(parts) > 2 else ""
+            item = await _ado.create_work_item(item_type, title, desc)
+            if item:
+                speech = f"Created {item.type} {item.id}: {item.title}, sir."
+            else:
+                speech = "Couldn't create the work item — check your ADO config, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_UPDATE":
+            import ado as _ado
+            parts = [p.strip() for p in payload.split("|||", 2)]
+            try:
+                item_id = int(parts[0])
+                field = parts[1] if len(parts) > 1 else ""
+                value = parts[2] if len(parts) > 2 else ""
+                ok = await _ado.update_work_item(item_id, {field: value})
+                speech = f"Updated item {item_id}, sir." if ok else f"Couldn't update item {item_id}, sir."
+            except (ValueError, IndexError):
+                speech = "Couldn't parse the update instruction, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_COMMENT":
+            import ado as _ado
+            parts = [p.strip() for p in payload.split("|||", 2)]
+            try:
+                pr_id = int(parts[0])
+                repo = parts[1] if len(parts) > 2 else os.getenv("ADO_PROJECT", "")
+                comment = parts[2] if len(parts) > 2 else (parts[1] if len(parts) > 1 else "")
+                ok = await _ado.comment_on_pr(pr_id, repo, comment)
+                speech = f"Comment posted on PR {pr_id}, sir." if ok else "Couldn't post the comment, sir."
+            except (ValueError, IndexError):
+                speech = "Couldn't parse the comment instruction, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_PIPELINE":
+            import ado as _ado
+            parts = [p.strip() for p in payload.split("|||", 1)]
+            name = parts[0] if parts else "main"
+            branch = parts[1] if len(parts) > 1 else "main"
+            run = await _ado.trigger_pipeline(name, branch)
+            if run:
+                speech = f"Pipeline {run.name} triggered, sir. Run ID {run.id}."
+            else:
+                speech = "Couldn't find or trigger that pipeline, sir."
+            await speak_chunked(ws, speech)
+
+        elif tag == "ADO_WORK_ON":
+            import ado as _ado
+            codebase = os.getenv("CODEBASE_DIR", "")
+            try:
+                item_id = int(payload.strip())
+            except ValueError:
+                await speak_chunked(ws, "I need a numeric work item ID, sir.")
+                return
+            result = await _ado.work_on_item(item_id, codebase)
+            if "error" in result:
+                await speak_chunked(ws, f"Couldn't find work item {item_id}, sir.")
+                return
+            item = result["item"]
+            folder = result["folder"]
+            branch = result["branch"]
+            if folder:
+                folder_name = Path(folder).name
+                _fire_and_forget(_run_work_session_ado(ws, result["prompt"], folder, item))
+                speech = f"Checked out {branch} in {folder_name} and opening Claude Code with task context, sir."
+            else:
+                speech = f"Work item {item_id} fetched — {item.title} — but I couldn't find a local folder for it, sir."
+            await speak_chunked(ws, speech)
 
         else:
             print(f"[Dispatch] Unhandled action tag: {tag}")
@@ -1031,6 +1145,28 @@ async def _run_work_session(ws: WebSocket, prompt: str) -> None:
         await speak_chunked(ws, "The build ran into a problem, sir. Check the terminal.")
 
 
+async def _run_work_session_ado(ws: WebSocket, prompt: str, working_dir: str, item) -> None:
+    """Spawn a Claude Code session in an existing project folder with ADO work item context."""
+    from work_mode import WorkSession
+    name = f"ado-{item.id}-{item.type.lower()}"
+
+    session = WorkSession()
+    session.start(working_dir, name)
+
+    await ws.send_json({"type": "status", "state": "working"})
+    await ws.send_json({"type": "task_spawned", "task_id": name, "prompt": prompt[:80]})
+    print(f"[ADO] Starting Claude Code for {item.type} #{item.id} in {working_dir}")
+
+    try:
+        result = await asyncio.to_thread(session.send, prompt)
+        summary = result[:150] + "..." if len(result) > 150 else result
+        await ws.send_json({"type": "task_complete", "name": name, "summary": summary})
+        await speak_chunked(ws, f"Done with {item.type} {item.id}, sir. {summary[:80]}")
+    except Exception as e:
+        print(f"[ADO] Session error: {e}")
+        await speak_chunked(ws, "The Claude Code session ran into a problem, sir.")
+
+
 # ── WebSocket briefing ────────────────────────────────────────────────────────
 
 async def _send_briefing(ws: WebSocket) -> None:
@@ -1257,51 +1393,58 @@ async def api_usage():
 # ── REST: projects ────────────────────────────────────────────────────────────
 
 def scan_projects() -> list[dict]:
-    """Scan ~/Desktop for git repositories. Returns metadata for each."""
-    desktop = Path.home() / "Desktop"
+    """Scan ~/Desktop and CODEBASE_DIR for git repositories."""
+    scan_dirs = [Path.home() / "Desktop"]
+    codebase = os.getenv("CODEBASE_DIR", "")
+    if codebase and Path(codebase).is_dir():
+        scan_dirs.append(Path(codebase))
+
     projects: list[dict] = []
-    try:
-        entries = list(desktop.iterdir())
-    except Exception:
-        return []
-    for entry in entries:
-        if not entry.is_dir() or not (entry / ".git").is_dir():
+    seen: set[str] = set()
+
+    for base in scan_dirs:
+        source = "codebase" if str(base) == codebase else "desktop"
+        try:
+            entries = list(base.iterdir())
+        except Exception:
             continue
-        proj: dict = {
-            "name": entry.name,
-            "path": str(entry),
-            "branch": "",
-            "last_commit": "",
-            "dirty": False,
-        }
-        # Branch from .git/HEAD
-        try:
-            head = (entry / ".git" / "HEAD").read_text().strip()
-            if head.startswith("ref: refs/heads/"):
-                proj["branch"] = head.removeprefix("ref: refs/heads/")
-            else:
-                proj["branch"] = head[:7]
-        except Exception:
-            pass
-        # Last commit
-        try:
-            r = subprocess.run(
-                ["git", "log", "-1", "--format=%h %s"],
-                capture_output=True, text=True, timeout=5, cwd=str(entry),
-            )
-            proj["last_commit"] = r.stdout.strip()[:80]
-        except Exception:
-            pass
-        # Dirty check
-        try:
-            r = subprocess.run(
-                ["git", "status", "--porcelain"],
-                capture_output=True, text=True, timeout=5, cwd=str(entry),
-            )
-            proj["dirty"] = bool(r.stdout.strip())
-        except Exception:
-            pass
-        projects.append(proj)
+        for entry in entries:
+            if not entry.is_dir() or not (entry / ".git").is_dir():
+                continue
+            key = str(entry.resolve())
+            if key in seen:
+                continue
+            seen.add(key)
+            proj: dict = {
+                "name": entry.name,
+                "path": str(entry),
+                "branch": "",
+                "last_commit": "",
+                "dirty": False,
+                "source": source,
+            }
+            try:
+                head = (entry / ".git" / "HEAD").read_text().strip()
+                proj["branch"] = head.removeprefix("ref: refs/heads/") if head.startswith("ref: refs/heads/") else head[:7]
+            except Exception:
+                pass
+            try:
+                r = subprocess.run(
+                    ["git", "log", "-1", "--format=%h %s"],
+                    capture_output=True, text=True, timeout=5, cwd=str(entry),
+                )
+                proj["last_commit"] = r.stdout.strip()[:80]
+            except Exception:
+                pass
+            try:
+                r = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    capture_output=True, text=True, timeout=5, cwd=str(entry),
+                )
+                proj["dirty"] = bool(r.stdout.strip())
+            except Exception:
+                pass
+            projects.append(proj)
     return sorted(projects, key=lambda p: p["name"])
 
 
