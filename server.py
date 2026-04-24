@@ -699,6 +699,63 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
         await websocket.send_json({"type": "status", "state": "idle"})
 
 
+# ── REST: usage ───────────────────────────────────────────────────────────────
+
+_SESSION_START = time.time()
+
+_INPUT_COST_PER_M  = 3.00   # USD per million input tokens (Sonnet)
+_OUTPUT_COST_PER_M = 15.00  # USD per million output tokens (Sonnet)
+
+
+def _read_usage_log() -> list[dict]:
+    if not _USAGE_LOG.exists():
+        return []
+    records = []
+    try:
+        with open(_USAGE_LOG) as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    records.append(json.loads(line))
+    except Exception:
+        pass
+    return records
+
+
+def _summarize_usage(records: list[dict], since: float) -> dict:
+    inp = sum(r.get("input_tokens", 0) for r in records if r.get("ts", 0) >= since)
+    out = sum(r.get("output_tokens", 0) for r in records if r.get("ts", 0) >= since)
+    cost = inp * _INPUT_COST_PER_M / 1_000_000 + out * _OUTPUT_COST_PER_M / 1_000_000
+    return {"input_tokens": inp, "output_tokens": out, "cost_usd": round(cost, 4)}
+
+
+@app.get("/api/usage")
+async def api_usage():
+    records = _read_usage_log()
+    today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    week_start  = today_start - 6 * 86400
+    month_start = today_start - 29 * 86400
+    return {
+        "session":  _summarize_usage(records, _SESSION_START),
+        "today":    _summarize_usage(records, today_start),
+        "week":     _summarize_usage(records, week_start),
+        "month":    _summarize_usage(records, month_start),
+        "all_time": _summarize_usage(records, 0),
+    }
+
+
+# ── REST: restart ─────────────────────────────────────────────────────────────
+
+@app.post("/api/restart")
+async def api_restart():
+    async def _do_restart():
+        await asyncio.sleep(2)
+        import sys
+        os.execv(sys.executable, [sys.executable] + sys.argv)
+    asyncio.create_task(_do_restart())
+    return {"status": "restarting"}
+
+
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":

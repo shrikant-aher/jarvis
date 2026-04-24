@@ -36,3 +36,12 @@ def test_transcribe_endpoint_returns_text():
         )
     assert r.status_code == 200
     assert r.json()["text"] == mock_result
+
+
+def test_usage_endpoint():
+    client = get_client()
+    r = client.get("/api/usage")
+    assert r.status_code == 200
+    data = r.json()
+    assert "session" in data
+    assert "today" in data
