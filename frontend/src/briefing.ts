@@ -92,6 +92,7 @@ export function showBootCard(systems: string[]): void {
     tickersEl.innerHTML = "";
     tickersEl.style.flexDirection = "column";
     tickersEl.style.gap = "0";
+    tickersEl.style.borderBottom = "none";
     for (const sys of systems) {
       const row = document.createElement("div");
       row.className = "boot-row";
