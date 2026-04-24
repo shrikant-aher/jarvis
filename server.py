@@ -666,14 +666,22 @@ async def _dispatch_action(ws: WebSocket, action: dict, session: SessionState) -
 
         elif tag == "ADO_GET_PRS":
             import ado as _ado
-            prs = await _ado.get_my_prs()
-            speech = _ado.format_prs_for_voice(prs)
+            try:
+                prs = await _ado.get_my_prs()
+                speech = _ado.format_prs_for_voice(prs)
+            except Exception as e:
+                print(f"[ADO] get_my_prs error: {e}")
+                speech = "Couldn't fetch your pull requests, sir."
             await speak_chunked(ws, speech)
 
         elif tag == "ADO_MY_ITEMS":
             import ado as _ado
-            items = await _ado.get_my_work_items()
-            speech = _ado.format_work_items_for_voice(items)
+            try:
+                items = await _ado.get_my_work_items()
+                speech = _ado.format_work_items_for_voice(items)
+            except Exception as e:
+                print(f"[ADO] get_my_work_items error: {e}")
+                speech = "Couldn't fetch your work items, sir."
             await speak_chunked(ws, speech)
 
         elif tag == "ADO_GET_ITEM":
@@ -1150,8 +1158,13 @@ async def _run_work_session_ado(ws: WebSocket, prompt: str, working_dir: str, it
     from work_mode import WorkSession
     name = f"ado-{item.id}-{item.type.lower()}"
 
-    session = WorkSession()
-    session.start(working_dir, name)
+    try:
+        session = WorkSession()
+        session.start(working_dir, name)
+    except Exception as e:
+        print(f"[ADO] Session start error: {e}")
+        await speak_chunked(ws, "Couldn't start Claude Code, sir. Check the project folder.")
+        return
 
     await ws.send_json({"type": "status", "state": "working"})
     await ws.send_json({"type": "task_spawned", "task_id": name, "prompt": prompt[:80]})
