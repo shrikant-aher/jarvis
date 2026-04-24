@@ -1,0 +1,270 @@
+JARVIS
+Setup Guide
+Created by Roman https://www.instagram.com/ai_hackswithroman/
+
+
+JARVIS is a voice-first AI assistant for macOS. This guide walks you through the architecture and helps you get started building your own version.
+You don't write any code. Claude Code is an AI coding assistant that builds everything for you.
+⚠️ Mac only. You also need Google Chrome installed (for voice input).
+
+
+────────────────────────────────────────────────────────────
+Step 1 — Get your API keys
+JARVIS needs three keys. One for the brain, one for the voice, one for the ears. Save all three in a note — you'll paste them later.
+
+
+Anthropic key (the brain)
+Go to console.anthropic.com
+Create an account or sign in
+Sidebar → API Keys → Create Key
+Copy it (starts with sk-ant-...)
+
+
+ElevenLabs key (the voice)
+Go to elevenlabs.io
+Create a free account
+Profile icon → API Keys → copy it
+
+
+Groq key (the ears — speech-to-text)
+Go to console.groq.com
+Create a free account
+API Keys → Create API Key
+Copy it (starts with gsk_...)
+
+
+💰 Anthropic costs a few cents per hour. ElevenLabs free tier gives 10,000 characters/month, enough to try it. Groq is completely free — 2,000 minutes/day.
+
+
+────────────────────────────────────────────────────────────
+Step 2 — Install Claude Code
+Claude Code is an AI coding assistant that handles the entire setup — Python, Node.js, dependencies, and more.
+
+
+Open Terminal (Cmd+Space, type Terminal, press Enter) and paste:
+
+
+npm install -g @anthropic-ai/claude-code
+
+
+Then run it once to sign in:
+
+
+claude
+
+
+Follow the login prompts in your browser. Once signed in, close Claude Code for now (type /exit).
+
+
+🛠️ If npm is not found, you need Node.js first. Go to nodejs.org, download and install it, then retry the command above.
+
+
+────────────────────────────────────────────────────────────
+Step 3 — Build JARVIS
+
+
+A. Create the folder
+In Terminal, paste:
+
+
+mkdir -p ~/Desktop/jarvis
+
+
+B. Get the blueprint file
+I sent you a second document called "JARVIS — CLAUDE.md". That's the blueprint that tells Claude Code exactly how to build JARVIS.
+
+
+Open that document
+File → Make a copy (so you have your own)
+Then: File → Download → Plain Text (.txt)
+Rename the downloaded file from .txt to CLAUDE.md
+Move it into the jarvis folder on your Desktop
+
+
+C. Run Claude Code
+In Terminal, paste:
+
+
+cd ~/Desktop/jarvis
+
+
+Then paste:
+
+
+claude
+
+
+Claude Code opens. It reads the CLAUDE.md blueprint and builds the entire project for you — backend, frontend, voice system, everything.
+
+
+Just let it work. It takes 5-15 minutes depending on your machine.
+
+
+────────────────────────────────────────────────────────────
+Step 4 — Configure your keys
+
+
+After Claude Code finishes building, set up your API keys:
+
+
+cp .env.example .env
+open .env
+
+
+Fill in your three keys:
+
+
+ANTHROPIC_API_KEY=sk-ant-your-key-here
+ELEVENLABS_API_KEY=your-elevenlabs-key-here
+GROQ_API_KEY=gsk_your-groq-key-here
+
+
+Optional (for task notifications on your phone):
+
+
+TELEGRAM_BOT_TOKEN=your-bot-token
+TELEGRAM_CHAT_ID=your-chat-id
+USER_NAME=YourName
+
+
+Save and close the file.
+
+
+────────────────────────────────────────────────────────────
+Step 5 — Start JARVIS
+You need two Terminal windows running at the same time.
+
+
+Terminal 1 — paste this:
+
+
+cd ~/Desktop/jarvis && source .venv/bin/activate && python3 server.py
+
+
+Leave it running.
+
+
+Terminal 2 (Cmd+N for a new window) — paste this:
+
+
+cd ~/Desktop/jarvis/frontend && npm run dev
+
+
+Leave it running too.
+
+
+────────────────────────────────────────────────────────────
+Step 6 — Talk to JARVIS
+Open Google Chrome. Go to:
+
+
+http://localhost:5173
+
+
+1. Chrome might show an SSL warning — click Advanced → Proceed to localhost
+2. Click anywhere on the page to enable audio (Chrome requires this)
+3. Allow microphone access when Chrome asks
+4. Start talking!
+
+
+🎉 Keep both Terminal windows open while you use it.
+
+
+────────────────────────────────────────────────────────────
+Quick fixes
+
+
+No sound?
+→ Click the page first. Chrome blocks audio until you interact with the page. This is a Chrome security feature, not a bug.
+
+
+JARVIS hears himself?
+→ Use headphones. The mic picks up JARVIS's voice and sends it back. JARVIS has a built-in echo filter, but headphones fix it completely.
+
+
+"Speech recognition not supported"?
+→ Use Google Chrome. Not Safari. Not Firefox. Not Arc. Not Brave. Only Chrome has the Web Speech API.
+
+
+Can't connect?
+→ Make sure both Terminal windows are still running. Check Terminal 1 for errors.
+
+
+Calendar/Mail permission error?
+→ Go to System Settings → Privacy & Security → Automation → Allow Terminal to control Calendar.app and Mail.app
+
+
+SSL certificate error?
+→ Click Advanced → Proceed to localhost. It's a self-signed local certificate — completely safe on your own machine.
+
+
+Server won't start?
+→ Make sure the virtual environment is active: source .venv/bin/activate before running python3 server.py
+
+
+────────────────────────────────────────────────────────────
+What JARVIS can do
+
+
+Voice commands — talk naturally, JARVIS responds with a British butler voice
+Calendar — "What's on my calendar today?"
+Email — "Check my email" (read-only)
+Tasks — "Add a task: fix the landing page, critical" (with 🔴🟠🔵 priority colors)
+Apps — "Open Spotify", "Open Chrome", "Open Finder"
+Web browsing — "Search for React best practices"
+Screen control — "Look at my screen", "Click on that button"
+Notes — "Create a note about the meeting"
+Memory — "Remember that the deploy is on Friday"
+Day planning — "Plan my day" (combines calendar + tasks)
+Project building — "Build me a landing page" (spawns Claude Code)
+Telegram — sends task notifications to your phone with priority colors
+
+
+────────────────────────────────────────────────────────────
+Costs
+
+
+Anthropic (Claude Sonnet) — $2-10/month with moderate use
+ElevenLabs — free tier or $5/month for more
+Groq (Whisper STT) — completely free
+Telegram — free
+
+
+Total: $2-15/month for a personal AI assistant.
+
+
+────────────────────────────────────────────────────────────
+Architecture (for the curious)
+
+
+You speak → Groq Whisper (ears) → Claude Sonnet (brain) → ElevenLabs (voice) → You hear
+
+
+The brain can also:
+├── Open any Mac app (AppleScript)
+├── Read calendar & email (AppleScript)
+├── Browse the web (Playwright)
+├── See & click your screen (Computer Use API)
+├── Manage tasks → Telegram notifications
+├── Remember things (SQLite database)
+├── Build projects (Claude Code)
+└── Create Apple Notes
+
+
+────────────────────────────────────────────────────────────
+
+
+Happy building! 🚀
+
+
+youtube.com/@YouTubewithRoman
+
+
+────────────────────────────────────────────────────────────
+
+
+Built by Roman Staněk · youtube.com/@YouTubewithRoman
+Original architecture blueprint by Taoufik
+
+
+
