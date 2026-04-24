@@ -252,6 +252,334 @@ After delivering information, offer ONE concrete follow-up action as a question:
 """
 
 
+# ── Groq Whisper STT ──────────────────────────────────────────────────────────
+
+async def transcribe_audio(audio_bytes: bytes, language: str = "en") -> str:
+    """Transcribe audio bytes via Groq Whisper. Returns empty string on failure."""
+    if not groq_client:
+        return ""
+    try:
+        result = await asyncio.to_thread(
+            groq_client.audio.transcriptions.create,
+            file=("audio.wav", audio_bytes),
+            model="whisper-large-v3-turbo",
+            language=language,
+            response_format="text",
+        )
+        return str(result).strip()
+    except Exception as e:
+        print(f"[STT] Groq error: {e}")
+        return ""
+
+
+@app.post("/api/transcribe")
+async def api_transcribe(request: Request):
+    body = await request.body()
+    text = await transcribe_audio(body)
+    return {"text": text}
+
+
+# ── Memory + context imports ──────────────────────────────────────────────────
+
+from memory import (
+    build_memory_context,
+    extract_memories,
+    get_open_tasks,
+    format_tasks_for_voice,
+)
+
+
+# ── Context cache ─────────────────────────────────────────────────────────────
+
+@dataclass
+class _ContextCache:
+    weather: str = ""
+    screen: str = ""
+
+context_cache = _ContextCache()
+
+
+def _refresh_context_loop():
+    """Background daemon thread: refresh weather and screen every 30s."""
+    import urllib.request as _urllib
+    while True:
+        try:
+            with _urllib.urlopen("https://wttr.in/?format=%l:+%C,+%t", timeout=5) as resp:
+                context_cache.weather = resp.read().decode().strip()
+        except Exception:
+            pass
+
+        try:
+            script = 'tell application "System Events" to get name of every process whose visible is true'
+            result = subprocess.run(
+                ["osascript", "-e", script],
+                capture_output=True, text=True, timeout=5,
+            )
+            if result.returncode == 0:
+                context_cache.screen = result.stdout.strip()[:200]
+        except Exception:
+            pass
+
+        time.sleep(30)
+
+
+_ctx_thread = threading.Thread(target=_refresh_context_loop, daemon=True)
+_ctx_thread.start()
+
+
+# ── Session summary ───────────────────────────────────────────────────────────
+
+async def _update_session_summary(session: "SessionState") -> None:
+    if not anthropic_client or not session.history:
+        return
+    old_messages = session.history[:-20]
+    if not old_messages:
+        return
+    context = "\n".join(
+        f"{m['role']}: {m['content'][:200]}" for m in old_messages[-30:]
+    )
+    try:
+        msg = await asyncio.to_thread(
+            anthropic_client.messages.create,
+            model="claude-haiku-4-5-20251001",
+            max_tokens=300,
+            system=(
+                "Summarize this conversation history in 2-3 sentences. "
+                "Focus on key facts, decisions, and context that would help continue the conversation."
+            ),
+            messages=[{"role": "user", "content": context}],
+        )
+        session.session_summary = msg.content[0].text
+    except Exception as e:
+        print(f"[summary] Error: {e}")
+
+
+# ── LLM response generation ───────────────────────────────────────────────────
+
+async def generate_response(
+    text: str,
+    history: list[dict],
+    last_response: str = "",
+    session_summary: str = "",
+) -> str:
+    """Stream Claude Sonnet, return full response text."""
+    if not anthropic_client:
+        return "The Anthropic API key isn't configured, sir."
+
+    now_str = datetime.now().strftime("%A, %B %d, %Y at %I:%M %p")
+    system_parts = [
+        JARVIS_SYSTEM_PROMPT.format(
+            user_name=USER_NAME,
+            current_time=now_str,
+            weather_info=context_cache.weather or "unavailable",
+            screen_context=context_cache.screen or "unknown",
+            calendar_context="",
+            mail_context="",
+            active_tasks=format_tasks_for_voice(get_open_tasks()),
+            dispatch_context="",
+            known_projects="",
+        )
+    ]
+
+    mem_ctx = build_memory_context(text)
+    if mem_ctx:
+        system_parts.append(f"\n\nMEMORY CONTEXT:\n{mem_ctx}")
+    if session_summary:
+        system_parts.append(f"\n\nSESSION SUMMARY:\n{session_summary}")
+    if last_response:
+        system_parts.append(f"\n\nYOUR LAST RESPONSE (do not repeat):\n{last_response[:150]}")
+
+    system = "\n".join(system_parts)
+    messages = history[-20:] + [{"role": "user", "content": text}]
+
+    full_text = ""
+    try:
+        def _stream():
+            nonlocal full_text
+            with anthropic_client.messages.stream(
+                model="claude-sonnet-4-6",
+                max_tokens=1024,
+                system=system,
+                messages=messages,
+            ) as stream:
+                for chunk in stream.text_stream:
+                    full_text += chunk
+        await asyncio.to_thread(_stream)
+    except Exception as e:
+        print(f"[LLM] Error: {e}")
+        full_text = "My apologies — a brief hiccup on the line, sir."
+
+    return full_text
+
+
+# ── TTS: ElevenLabs Turbo ─────────────────────────────────────────────────────
+
+async def _synthesize_elevenlabs(text: str) -> Optional[bytes]:
+    global _elevenlabs_disabled
+    if _elevenlabs_disabled or not ELEVENLABS_API_KEY:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.post(
+                f"{ELEVENLABS_API_URL}/{ELEVENLABS_VOICE_ID}",
+                headers={
+                    "xi-api-key": ELEVENLABS_API_KEY,
+                    "Content-Type": "application/json",
+                    "Accept": "audio/mpeg",
+                },
+                json={
+                    "text": text,
+                    "model_id": ELEVENLABS_MODEL_ID,
+                    "voice_settings": {
+                        "stability": 0.45,
+                        "similarity_boost": 0.75,
+                        "style": 0.35,
+                        "use_speaker_boost": True,
+                    },
+                },
+            )
+        if resp.status_code in (401, 402, 403, 429):
+            print(f"[TTS] ElevenLabs disabled for session (HTTP {resp.status_code})")
+            _elevenlabs_disabled = True
+            return None
+        resp.raise_for_status()
+        return resp.content
+    except Exception as e:
+        print(f"[TTS] ElevenLabs error: {e}")
+        return None
+
+
+async def _synthesize_fish(text: str) -> Optional[bytes]:
+    if not FISH_API_KEY:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.post(
+                FISH_API_URL,
+                headers={
+                    "Authorization": f"Bearer {FISH_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json={"text": text, "reference_id": FISH_VOICE_ID, "format": "mp3"},
+            )
+        resp.raise_for_status()
+        return resp.content
+    except Exception as e:
+        print(f"[TTS] Fish error: {e}")
+        return None
+
+
+async def _synthesize_say(text: str) -> None:
+    """Speak via macOS `say`. Audio goes directly to speakers."""
+    try:
+        safe = text.replace('"', '\\"')
+        proc = await asyncio.create_subprocess_exec(
+            "say", "-v", "Daniel", safe,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await asyncio.wait_for(proc.wait(), timeout=30)
+    except Exception as e:
+        print(f"[TTS] say error: {e}")
+
+
+async def synthesize_speech(text: str) -> tuple[Optional[bytes], str]:
+    """
+    Try TTS providers in priority order.
+    Returns (audio_bytes_or_None, provider_name).
+    provider_name: "elevenlabs" | "fish" | "say" | "none"
+    """
+    if not text.strip():
+        return None, "none"
+
+    if TTS_PROVIDER in ("elevenlabs", "auto"):
+        audio = await _synthesize_elevenlabs(text)
+        if audio:
+            return audio, "elevenlabs"
+
+    if TTS_PROVIDER in ("fish", "auto"):
+        audio = await _synthesize_fish(text)
+        if audio:
+            return audio, "fish"
+
+    await _synthesize_say(text)
+    return None, "say"
+
+
+# ── Usage logging ─────────────────────────────────────────────────────────────
+
+_USAGE_LOG = _SERVER_DIR / "data" / "usage_log.jsonl"
+
+
+def log_usage(entry_type: str, input_tokens: int = 0, output_tokens: int = 0):
+    _USAGE_LOG.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "ts": time.time(),
+        "date": datetime.now().strftime("%Y-%m-%d"),
+        "type": entry_type,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+    }
+    try:
+        with open(_USAGE_LOG, "a") as f:
+            f.write(json.dumps(record) + "\n")
+    except Exception:
+        pass
+
+
+# ── Chunked TTS delivery ──────────────────────────────────────────────────────
+
+async def speak_chunked(
+    ws: WebSocket,
+    text: str,
+    full_text_for_ui: Optional[str] = None,
+) -> bool:
+    """
+    Deliver speech in natural chunks over WebSocket.
+    Sends status:speaking, then audio chunks with inter-chunk pauses.
+    Falls back to macOS `say` on cloud TTS failure.
+    Returns True on success.
+    """
+    if not text.strip():
+        return False
+
+    await ws.send_json({"type": "status", "state": "speaking"})
+
+    chunks = chunk_text(text)
+    cloud_failed = False
+    first_chunk = True
+
+    for chunk_val, pause in chunks:
+        if not chunk_val.strip():
+            continue
+
+        if not cloud_failed:
+            audio_bytes, provider = await synthesize_speech(chunk_val)
+
+            if provider == "say":
+                cloud_failed = True
+                await ws.send_json({"type": "tts_fallback", "message": "switching to local voice"})
+                await _synthesize_say(chunk_val)
+            elif audio_bytes:
+                b64 = base64.b64encode(audio_bytes).decode()
+                msg: dict = {"type": "audio", "data": b64}
+                if first_chunk:
+                    msg["text"] = full_text_for_ui or text
+                    first_chunk = False
+                await ws.send_json(msg)
+            else:
+                cloud_failed = True
+                await ws.send_json({"type": "tts_fallback", "message": "switching to local voice"})
+                await _synthesize_say(chunk_val)
+        else:
+            await _synthesize_say(chunk_val)
+
+        if pause > _MERGE_IF_PAUSE_BELOW:
+            await asyncio.sleep(pause)
+
+    return True
+
+
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
