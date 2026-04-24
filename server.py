@@ -32,6 +32,7 @@ import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 import uvicorn
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -1189,6 +1190,138 @@ async def api_usage():
         "month":    _summarize_usage(records, month_start),
         "all_time": _summarize_usage(records, 0),
     }
+
+
+# ── REST: settings ────────────────────────────────────────────────────────────
+
+def _env_path() -> Path:
+    return _SERVER_DIR / ".env"
+
+
+def _read_env() -> dict[str, str]:
+    """Read .env file as a key→value dict, preserving comments."""
+    env_path = _env_path()
+    if not env_path.exists():
+        return {}
+    result: dict[str, str] = {}
+    for line in env_path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, _, v = line.partition("=")
+            result[k.strip()] = v.strip()
+    return result
+
+
+def _write_env_key(key: str, value: str) -> None:
+    """Update or append a key in the .env file."""
+    env_path = _env_path()
+    lines: list[str] = env_path.read_text().splitlines() if env_path.exists() else []
+    found = False
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith(f"{key}=") or stripped.startswith(f"# {key}="):
+            lines[i] = f"{key}={value}"
+            found = True
+            break
+    if not found:
+        lines.append(f"{key}={value}")
+    env_path.write_text("\n".join(lines) + "\n")
+
+
+@app.get("/api/settings/status")
+async def settings_status():
+    env = _read_env()
+    return {
+        "anthropic_key": bool(env.get("ANTHROPIC_API_KEY")),
+        "groq_key": bool(env.get("GROQ_API_KEY")),
+        "elevenlabs_key": bool(env.get("ELEVENLABS_API_KEY")),
+        "fish_key": bool(env.get("FISH_API_KEY")),
+        "telegram_configured": bool(env.get("TELEGRAM_BOT_TOKEN") and env.get("TELEGRAM_CHAT_ID")),
+        "server_port": DEFAULT_PORT,
+    }
+
+
+@app.get("/api/settings/preferences")
+async def settings_get_preferences():
+    env = _read_env()
+    return {
+        "user_name": env.get("USER_NAME", "sir"),
+        "calendar_accounts": env.get("CALENDAR_ACCOUNTS", ""),
+    }
+
+
+class _PreferencesBody(BaseModel):
+    user_name: str = ""
+    calendar_accounts: str = ""
+
+
+@app.post("/api/settings/preferences")
+async def settings_save_preferences(body: _PreferencesBody):
+    if body.user_name:
+        _write_env_key("USER_NAME", body.user_name)
+    if body.calendar_accounts is not None:
+        _write_env_key("CALENDAR_ACCOUNTS", body.calendar_accounts)
+    return {"ok": True}
+
+
+class _KeyBody(BaseModel):
+    key_name: str
+    key_value: str
+
+
+@app.post("/api/settings/keys")
+async def settings_save_key(body: _KeyBody):
+    if not body.key_name or not body.key_value:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="key_name and key_value required")
+    allowed = {
+        "ANTHROPIC_API_KEY", "GROQ_API_KEY", "ELEVENLABS_API_KEY",
+        "FISH_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
+        "ELEVENLABS_VOICE_ID", "FISH_VOICE_ID", "USER_NAME", "CALENDAR_ACCOUNTS",
+    }
+    if body.key_name not in allowed:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail=f"Unknown key: {body.key_name}")
+    _write_env_key(body.key_name, body.key_value)
+    return {"ok": True}
+
+
+@app.post("/api/settings/test-anthropic")
+async def settings_test_anthropic(request: Request):
+    body = await request.json()
+    key = body.get("key", "")
+    if not key:
+        return {"ok": False, "error": "No key provided"}
+    try:
+        import anthropic as _anthropic_test
+        c = _anthropic_test.Anthropic(api_key=key)
+        def _ping():
+            c.messages.create(
+                model="claude-haiku-4-5-20251001",
+                max_tokens=5,
+                messages=[{"role": "user", "content": "hi"}],
+            )
+        await asyncio.to_thread(_ping)
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:100]}
+
+
+@app.post("/api/settings/test-fish")
+async def settings_test_fish(request: Request):
+    body = await request.json()
+    key = body.get("key", "")
+    if not key:
+        return {"ok": False, "error": "No key provided"}
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(
+                "https://api.fish.audio/v1/model",
+                headers={"Authorization": f"Bearer {key}"},
+            )
+        return {"ok": resp.status_code == 200}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:100]}
 
 
 # ── REST: restart ─────────────────────────────────────────────────────────────
