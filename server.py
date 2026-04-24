@@ -1222,6 +1222,63 @@ async def api_usage():
     }
 
 
+# ── REST: projects ────────────────────────────────────────────────────────────
+
+def scan_projects() -> list[dict]:
+    """Scan ~/Desktop for git repositories. Returns metadata for each."""
+    desktop = Path.home() / "Desktop"
+    projects: list[dict] = []
+    try:
+        entries = list(desktop.iterdir())
+    except Exception:
+        return []
+    for entry in entries:
+        if not entry.is_dir() or not (entry / ".git").is_dir():
+            continue
+        proj: dict = {
+            "name": entry.name,
+            "path": str(entry),
+            "branch": "",
+            "last_commit": "",
+            "dirty": False,
+        }
+        # Branch from .git/HEAD
+        try:
+            head = (entry / ".git" / "HEAD").read_text().strip()
+            if head.startswith("ref: refs/heads/"):
+                proj["branch"] = head.removeprefix("ref: refs/heads/")
+            else:
+                proj["branch"] = head[:7]
+        except Exception:
+            pass
+        # Last commit
+        try:
+            r = subprocess.run(
+                ["git", "log", "-1", "--format=%h %s"],
+                capture_output=True, text=True, timeout=5, cwd=str(entry),
+            )
+            proj["last_commit"] = r.stdout.strip()[:80]
+        except Exception:
+            pass
+        # Dirty check
+        try:
+            r = subprocess.run(
+                ["git", "status", "--porcelain"],
+                capture_output=True, text=True, timeout=5, cwd=str(entry),
+            )
+            proj["dirty"] = bool(r.stdout.strip())
+        except Exception:
+            pass
+        projects.append(proj)
+    return sorted(projects, key=lambda p: p["name"])
+
+
+@app.get("/api/projects")
+async def api_projects():
+    projects = await asyncio.to_thread(scan_projects)
+    return {"projects": projects}
+
+
 # ── REST: settings ────────────────────────────────────────────────────────────
 
 def _env_path() -> Path:

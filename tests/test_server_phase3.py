@@ -37,3 +37,65 @@ def test_fast_detect_no_false_positive_screen():
 
 def test_computer_use_in_action_tags():
     assert "COMPUTER_USE" in server.ACTION_TAGS
+
+
+# ── Project scanner ───────────────────────────────────────────────────────────
+
+import tempfile
+from pathlib import Path
+from fastapi.testclient import TestClient
+
+
+def test_scan_projects_empty_desktop(monkeypatch, tmp_path):
+    monkeypatch.setattr("server.Path.home", lambda: tmp_path)
+    (tmp_path / "Desktop").mkdir()
+    result = server.scan_projects()
+    assert isinstance(result, list)
+    assert result == []
+
+
+def test_scan_projects_finds_git_repo(monkeypatch, tmp_path):
+    monkeypatch.setattr("server.Path.home", lambda: tmp_path)
+    desktop = tmp_path / "Desktop"
+    desktop.mkdir()
+    repo = desktop / "my-project"
+    repo.mkdir()
+    git_dir = repo / ".git"
+    git_dir.mkdir()
+    (git_dir / "HEAD").write_text("ref: refs/heads/main\n")
+    # Mock subprocess for git log and git status
+    import subprocess as _sp
+    original_run = _sp.run
+    def mock_run(cmd, *a, **kw):
+        m = original_run.__class__.__new__(original_run.__class__)
+        mock = type("R", (), {"stdout": "", "stderr": "", "returncode": 0})()
+        if "log" in cmd:
+            mock.stdout = "abc1234 Initial commit\n"
+        return mock
+    monkeypatch.setattr("subprocess.run", mock_run)
+    result = server.scan_projects()
+    assert len(result) == 1
+    assert result[0]["name"] == "my-project"
+    assert result[0]["branch"] == "main"
+
+
+def test_scan_projects_skips_non_git(monkeypatch, tmp_path):
+    monkeypatch.setattr("server.Path.home", lambda: tmp_path)
+    desktop = tmp_path / "Desktop"
+    desktop.mkdir()
+    (desktop / "just-a-folder").mkdir()
+    result = server.scan_projects()
+    assert result == []
+
+
+def test_api_projects_endpoint():
+    import server
+    import server as _s
+    original = _s.scan_projects
+    _s.scan_projects = lambda: [{"name": "test-proj", "path": "/tmp/test", "branch": "main", "last_commit": "abc1234 Test", "dirty": False}]
+    client = TestClient(server.app)
+    resp = client.get("/api/projects")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "projects" in data
+    _s.scan_projects = original
