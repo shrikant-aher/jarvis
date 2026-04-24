@@ -265,6 +265,13 @@ def detect_action_fast(text: str) -> dict | None:
     )):
         return {"action": "USAGE_QUERY"}
 
+    # Screen
+    if any(k in t for k in (
+        "look at my screen", "what's on my screen", "what do you see",
+        "describe my screen", "what's on the screen",
+    )):
+        return {"action": "SCREEN_QUERY"}
+
     # Open specific apps
     for app in (
         "spotify", "chrome", "finder", "messages", "calendar",
@@ -398,6 +405,45 @@ def _fire_and_forget(coro) -> asyncio.Task:
     return task
 
 
+# ── Screen vision ─────────────────────────────────────────────────────────────
+
+async def _describe_screenshot(image_bytes: bytes) -> str:
+    """Send a screenshot to Claude vision and return a voice-friendly description."""
+    if not anthropic_client or not image_bytes:
+        return "Vision isn't available at the moment, sir."
+    import base64
+    b64 = base64.b64encode(image_bytes).decode()
+
+    def _do() -> str:
+        msg = anthropic_client.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=150,
+            messages=[{
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image",
+                        "source": {"type": "base64", "media_type": "image/png", "data": b64},
+                    },
+                    {
+                        "type": "text",
+                        "text": (
+                            "Describe what's on this screen in 1-2 short sentences, "
+                            "suitable for voice output. Be concise and specific."
+                        ),
+                    },
+                ],
+            }],
+        )
+        return msg.content[0].text if msg.content else "Screen captured, sir."
+
+    try:
+        return await asyncio.to_thread(_do)
+    except Exception as e:
+        print(f"[Vision] Error: {e}")
+        return "Couldn't analyse the screen, sir."
+
+
 # ── Fast action handler ────────────────────────────────────────────────────────
 
 async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
@@ -452,6 +498,16 @@ async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
             speech = result.get("confirmation", f"Opening {payload}, sir.")
         except Exception:
             speech = f"Opening {payload}, sir."
+        await speak_chunked(ws, speech)
+        return True
+
+    elif tag == "SCREEN_QUERY":
+        try:
+            from actions import take_screenshot
+            image_bytes = await asyncio.to_thread(take_screenshot)
+            speech = await _describe_screenshot(image_bytes)
+        except Exception:
+            speech = "Couldn't capture the screen, sir."
         await speak_chunked(ws, speech)
         return True
 
