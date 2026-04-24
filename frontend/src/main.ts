@@ -4,6 +4,7 @@ import { createVoiceInput, createAudioPlayer } from "./voice";
 import { openSettings, checkFirstTimeSetup } from "./settings";
 import { initDashboard, updateAgents, addAgentFromTask, completeAgent, type Agent } from "./dashboard";
 import { openWebView, closeWebView } from "./webview";
+import { initBriefing, showBriefingCard, hideBriefingCard } from "./briefing";
 
 type AppState = "idle" | "listening" | "thinking" | "speaking";
 
@@ -23,6 +24,7 @@ const socket      = createSocket(`${_wsProto}//${window.location.host}/ws/voice`
 const audioPlayer = createAudioPlayer();
 const voiceInput  = createVoiceInput();
 initDashboard();
+initBriefing();
 
 let appState: AppState = "idle";
 let isMuted = false;
@@ -49,10 +51,10 @@ function transition(next: AppState) {
 
   switch (next) {
     case "idle":
-      // 800ms delay before resuming mic — lets audio dissipate so we don't echo
+      // 500ms delay before resuming mic — lets audio dissipate so we don't echo
       idleTimer = setTimeout(() => {
         if (!isMuted) voiceInput.resume();
-      }, 800);
+      }, 500);
       break;
     case "listening":
       if (!isMuted) voiceInput.resume();
@@ -72,6 +74,7 @@ audioPlayer.onFinished(() => transition("idle"));
 
 voiceInput.onTranscript((text) => {
   audioPlayer.stop();
+  hideBriefingCard();
   closeWebView().catch(() => {});
   socket.send({ type: "transcript", text, isFinal: true });
   transition("thinking");
@@ -110,6 +113,8 @@ socket.onMessage((msg) => {
     updateAgents(msg.agents as Agent[]);
   } else if (msg.type === "open_webview") {
     openWebView(msg.url as string).catch(() => {});
+  } else if (msg.type === "briefing_card") {
+    showBriefingCard(msg as any);
   } else if (msg.type === "action_queued") {
     showToast(`→ ${msg.action}`, 2000);
   }

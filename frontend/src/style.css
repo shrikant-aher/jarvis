@@ -385,3 +385,112 @@ html, body {
   background: rgba(0, 0, 0, 0.2);
 }
 .agent-row.expanded + .agent-output { display: block; }
+
+/* ── Briefing card ─────────────────────────────────────────────────────────── */
+
+#briefing-card {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%) translateY(0);
+  width: 380px;
+  background: rgba(5, 5, 8, 0.95);
+  border: 1px solid rgba(14, 165, 233, 0.18);
+  border-radius: 12px;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  padding: 12px 14px;
+  z-index: 30;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+#briefing-card.briefing-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(-8px);
+}
+
+.briefing-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: rgba(14, 165, 233, 0.4);
+}
+
+.briefing-header #briefing-date { flex: 1; }
+.briefing-header #briefing-time { color: rgba(255, 255, 255, 0.3); }
+
+#briefing-close {
+  background: none;
+  border: none;
+  color: rgba(14, 165, 233, 0.3);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+  transition: color 0.2s;
+}
+#briefing-close:hover { color: rgba(14, 165, 233, 0.8); }
+
+.briefing-weather {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+  margin-bottom: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(14, 165, 233, 0.07);
+}
+
+.briefing-tickers {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(14, 165, 233, 0.07);
+}
+
+.briefing-ticker {
+  flex: 1;
+  background: rgba(14, 165, 233, 0.05);
+  border-radius: 6px;
+  padding: 5px 6px;
+  text-align: center;
+}
+
+.briefing-ticker-name {
+  font-size: 8px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: rgba(14, 165, 233, 0.4);
+  margin-bottom: 2px;
+}
+
+.briefing-ticker-val {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.briefing-ticker-val.up { color: rgba(34, 197, 94, 0.9); }
+.briefing-ticker-val.dn { color: rgba(239, 68, 68, 0.8); }
+
+.briefing-news {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.4);
+  line-height: 1.45;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.briefing-news-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(14, 165, 233, 0.8);
+  flex-shrink: 0;
+  margin-top: 3px;
+}

@@ -146,7 +146,7 @@ _PAUSE_DASH  = 0.25
 _PAUSE_COMMA = 0.18
 _MIN_WORDS_FOR_CHUNKING = 6
 _MAX_CHUNKS_PER_UTTERANCE = 6
-_MERGE_IF_PAUSE_BELOW = 0.35
+_MERGE_IF_PAUSE_BELOW = 0.20
 
 
 def chunk_text(text: str) -> list[tuple[str, float]]:
@@ -323,6 +323,14 @@ def detect_action_fast(text: str) -> dict | None:
         return {"action": "ADO_WORK_ON", "payload": _num.group(1)}
     if any(k in t for k in ("run the build", "trigger pipeline", "trigger the build", "run pipeline", "deploy staging", "deploy to staging")):
         return {"action": "ADO_PIPELINE", "payload": "main|||main"}
+
+    # Morning briefing / wake up
+    if any(k in t for k in (
+        "wake up jarvis", "wake up", "good morning jarvis", "good morning",
+        "morning briefing", "morning brief", "morning update", "what's the briefing",
+        "start my day", "morning report",
+    )):
+        return {"action": "WAKE_BRIEF"}
 
     return None
 
@@ -593,6 +601,33 @@ async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
     elif tag == "COMPUTER_USE_QUERY":
         instruction = action.get("payload", "")
         await _run_computer_use(ws, instruction)
+        return True
+
+    elif tag == "WAKE_BRIEF":
+        try:
+            import market as _market
+            tickers, headlines = await asyncio.gather(
+                _market.get_market_snapshot(),
+                _market.get_ai_news(count=1),
+            )
+            market_card = _market.format_market_for_card(tickers)
+            market_voice = _market.format_market_for_voice(tickers)
+            weather = context_cache.weather or ""
+            now = datetime.now()
+            briefing_data = {
+                "date": now.strftime("%A, %d %b %Y"),
+                "time": now.strftime("%H:%M"),
+                "weather": weather,
+                "market": market_card,
+                "news": headlines,
+            }
+            await ws.send_json({"type": "briefing_card", **briefing_data})
+            ai_line = f"Top AI: {headlines[0]}." if headlines else ""
+            speech = f"Good morning, sir. {market_voice} {ai_line}".strip()
+        except Exception as e:
+            print(f"[WAKE_BRIEF] error: {e}")
+            speech = f"Good morning, sir. Markets and news are unavailable at the moment."
+        await speak_chunked(ws, speech)
         return True
 
     return False
