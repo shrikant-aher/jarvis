@@ -12,6 +12,14 @@ from typing import Optional
 import httpx
 
 
+def _safe_json(resp) -> dict:
+    """Safely parse JSON response, returning empty dict on error."""
+    try:
+        return resp.json()
+    except Exception:
+        return {}
+
+
 def _auth_header() -> dict:
     pat = os.getenv("ADO_PAT", "")
     token = base64.b64encode(f":{pat}".encode()).decode()
@@ -74,19 +82,25 @@ async def get_my_prs() -> list[PR]:
             timeout=10,
         )
         if resp.status_code != 200:
+            print(f"[ADO] {resp.status_code} on {resp.url}")
             return []
-        return [
-            PR(
-                id=pr["pullRequestId"],
-                title=pr["title"],
-                status=pr["status"],
-                source_branch=pr["sourceRefName"].replace("refs/heads/", ""),
-                target_branch=pr["targetRefName"].replace("refs/heads/", ""),
-                repo=pr["repository"]["name"],
-                url=pr.get("url", ""),
-            )
-            for pr in resp.json().get("value", [])
-        ]
+        prs_out = []
+        for pr in _safe_json(resp).get("value", []):
+            try:
+                prs_out.append(
+                    PR(
+                        id=pr.get("pullRequestId", 0),
+                        title=pr.get("title", ""),
+                        status=pr.get("status", ""),
+                        source_branch=pr.get("sourceRefName", "").replace("refs/heads/", ""),
+                        target_branch=pr.get("targetRefName", "").replace("refs/heads/", ""),
+                        repo=pr.get("repository", {}).get("name", ""),
+                        url=pr.get("url", ""),
+                    )
+                )
+            except (KeyError, TypeError):
+                continue
+        return prs_out
 
 
 async def get_work_item(item_id: int) -> Optional[WorkItem]:
@@ -100,8 +114,11 @@ async def get_work_item(item_id: int) -> Optional[WorkItem]:
             timeout=10,
         )
         if resp.status_code != 200:
+            print(f"[ADO] {resp.status_code} on {resp.url}")
             return None
-        d = resp.json()
+        d = _safe_json(resp)
+        if not d:
+            return None
         fields = d.get("fields", {})
         repo = ""
         for rel in d.get("relations", []):
@@ -110,7 +127,7 @@ async def get_work_item(item_id: int) -> Optional[WorkItem]:
                 break
         assigned = fields.get("System.AssignedTo", "")
         return WorkItem(
-            id=d["id"],
+            id=d.get("id", 0),
             title=fields.get("System.Title", ""),
             type=fields.get("System.WorkItemType", ""),
             state=fields.get("System.State", ""),
@@ -140,8 +157,10 @@ async def get_my_work_items() -> list[WorkItem]:
             timeout=10,
         )
         if resp.status_code != 200:
+            print(f"[ADO] {resp.status_code} on {resp.url}")
             return []
-        ids = [wi["id"] for wi in resp.json().get("workItems", [])[:10]]
+        ids = [wi.get("id") for wi in _safe_json(resp).get("workItems", [])[:10]]
+        ids = [i for i in ids if i]  # filter out None
         if not ids:
             return []
         resp2 = await client.get(
@@ -151,12 +170,13 @@ async def get_my_work_items() -> list[WorkItem]:
             timeout=10,
         )
         if resp2.status_code != 200:
+            print(f"[ADO] {resp2.status_code} on {resp2.url}")
             return []
         items = []
-        for d in resp2.json().get("value", []):
+        for d in _safe_json(resp2).get("value", []):
             f = d.get("fields", {})
             items.append(WorkItem(
-                id=d["id"],
+                id=d.get("id", 0),
                 title=f.get("System.Title", ""),
                 type=f.get("System.WorkItemType", ""),
                 state=f.get("System.State", ""),
@@ -183,11 +203,14 @@ async def create_work_item(item_type: str, title: str, description: str) -> Opti
             timeout=10,
         )
         if resp.status_code not in (200, 201):
+            print(f"[ADO] {resp.status_code} on {resp.url}")
             return None
-        d = resp.json()
+        d = _safe_json(resp)
+        if not d:
+            return None
         f = d.get("fields", {})
         return WorkItem(
-            id=d["id"],
+            id=d.get("id", 0),
             title=f.get("System.Title", title),
             type=item_type,
             state=f.get("System.State", "New"),
@@ -209,7 +232,10 @@ async def update_work_item(item_id: int, fields: dict) -> bool:
             json=patch,
             timeout=10,
         )
-        return resp.status_code in (200, 201)
+        if resp.status_code not in (200, 201):
+            print(f"[ADO] {resp.status_code} on {resp.url}")
+            return False
+        return True
 
 
 async def comment_on_pr(pr_id: int, repo: str, comment: str) -> bool:
@@ -226,7 +252,10 @@ async def comment_on_pr(pr_id: int, repo: str, comment: str) -> bool:
             },
             timeout=10,
         )
-        return resp.status_code in (200, 201)
+        if resp.status_code not in (200, 201):
+            print(f"[ADO] {resp.status_code} on {resp.url}")
+            return False
+        return True
 
 
 async def trigger_pipeline(name: str, branch: str = "main") -> Optional[PipelineRun]:
@@ -240,26 +269,32 @@ async def trigger_pipeline(name: str, branch: str = "main") -> Optional[Pipeline
             timeout=10,
         )
         if resp.status_code != 200:
+            print(f"[ADO] {resp.status_code} on {resp.url}")
             return None
+        resp_data = _safe_json(resp)
         pipeline = next(
-            (p for p in resp.json().get("value", []) if name.lower() in p["name"].lower()),
+            (p for p in resp_data.get("value", []) if name.lower() in p.get("name", "").lower()),
             None,
         )
         if not pipeline:
+            print(f"[ADO] Pipeline '{name}' not found")
             return None
         resp2 = await client.post(
-            f"{_base()}/pipelines/{pipeline['id']}/runs",
+            f"{_base()}/pipelines/{pipeline.get('id')}/runs",
             params={"api-version": "7.1"},
             headers=_auth_header(),
             json={"resources": {"repositories": {"self": {"refName": f"refs/heads/{branch}"}}}},
             timeout=10,
         )
         if resp2.status_code not in (200, 201):
+            print(f"[ADO] {resp2.status_code} on {resp2.url}")
             return None
-        d = resp2.json()
+        d = _safe_json(resp2)
+        if not d:
+            return None
         return PipelineRun(
-            id=d["id"],
-            name=pipeline["name"],
+            id=d.get("id", 0),
+            name=pipeline.get("name", ""),
             status=d.get("state", "inProgress"),
             url=d.get("_links", {}).get("web", {}).get("href", ""),
         )
@@ -290,6 +325,8 @@ async def work_on_item(item_id: int, codebase_dir: str) -> dict:
         folder = _fuzzy_match_folder(os.getenv("ADO_PROJECT", ""), codebase_dir)
 
     slug = re.sub(r"[^a-z0-9]+", "-", item.title.lower())[:40].strip("-")
+    if not slug:
+        slug = "task"
     branch = f"feature/{item_id}-{slug}"
 
     if folder:
@@ -300,7 +337,8 @@ async def work_on_item(item_id: int, codebase_dir: str) -> dict:
         try:
             await asyncio.wait_for(fetch.communicate(), timeout=30)
         except asyncio.TimeoutError:
-            pass
+            fetch.kill()
+            print("[ADO] git fetch timed out")
 
         checkout = await asyncio.create_subprocess_exec(
             "git", "-C", folder, "checkout", "-B", branch,
@@ -309,7 +347,8 @@ async def work_on_item(item_id: int, codebase_dir: str) -> dict:
         try:
             await asyncio.wait_for(checkout.communicate(), timeout=30)
         except asyncio.TimeoutError:
-            pass
+            checkout.kill()
+            print("[ADO] git checkout timed out")
 
         await update_work_item(item_id, {"System.State": "Active"})
 
