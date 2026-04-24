@@ -1449,61 +1449,82 @@ async def _check_system(ws: WebSocket) -> dict:
         return {"system": "system", "status": "ok", "detail": "Keys configured"}
 
 
+def _build_speech(results: list, hour: int) -> str:
+    """Build one condensed spoken briefing from boot check results."""
+    if hour < 12:
+        greeting = "Good morning, sir."
+    elif hour < 17:
+        greeting = "Good afternoon, sir."
+    else:
+        greeting = "Good evening, sir."
+
+    ok_count = sum(1 for r in results if isinstance(r, dict) and r.get("status") == "ok")
+    failed = len(results) - ok_count
+    if failed > 2:
+        opener = "Most systems online, sir."
+    else:
+        opener = "All systems ready."
+
+    parts = [opener, greeting]
+
+    by_system = {r["system"]: r for r in results if isinstance(r, dict) and r.get("status") == "ok"}
+
+    if "weather" in by_system:
+        parts.append(f"It's {by_system['weather']['detail']}.")
+
+    if "market" in by_system and by_system["market"].get("tickers"):
+        import market as _market
+        parts.append(_market.format_market_for_voice(by_system["market"]["tickers"]))
+
+    if "calendar" in by_system:
+        parts.append(f"{by_system['calendar']['detail']}.")
+
+    if "email" in by_system:
+        total = by_system["email"].get("total", 0)
+        if total == 0:
+            parts.append("Inbox is clear.")
+        else:
+            parts.append(f"{total} unread email{'s' if total != 1 else ''}.")
+
+    return " ".join(parts)
+
+
 async def _send_briefing(ws: WebSocket, speak: bool = True) -> None:
-    """Send briefing card (market, weather, news) on connect. Optionally speak greeting."""
+    """Cinematic boot sequence: 5 parallel checks → live card progress → spoken summary."""
     try:
         now_dt = datetime.now()
-        hour = now_dt.hour
-        if hour < 12:
-            greeting = "Good morning, sir."
-        elif hour < 17:
-            greeting = "Good afternoon, sir."
-        else:
-            greeting = "Good evening, sir."
 
-        # Fetch market + news concurrently
-        market_card: list[dict] = []
-        market_voice = ""
-        news: list[str] = []
-        try:
-            import market as _market
-            tickers, news = await asyncio.gather(
-                _market.get_market_snapshot(),
-                _market.get_ai_news(count=1),
-            )
-            market_card = _market.format_market_for_card(tickers)
-            market_voice = _market.format_market_for_voice(tickers)
-        except Exception:
-            pass
+        # Phase 1: show card skeleton immediately
+        await ws.send_json({
+            "type": "boot_start",
+            "systems": ["weather", "market", "calendar", "email", "system"],
+        })
 
-        # Send briefing card to UI
-        briefing_data: dict = {
-            "type": "briefing_card",
-            "date": now_dt.strftime("%A, %B %-d"),
-            "time": now_dt.strftime("%-I:%M %p"),
-            "weather": context_cache.weather or "",
-            "market": market_card,
-            "news": news,
-        }
-        await ws.send_json(briefing_data)
+        # Phase 2: run all checks concurrently — each emits boot_progress as it resolves
+        results = await asyncio.gather(
+            _check_weather(ws),
+            _check_market(ws),
+            _check_calendar(ws),
+            _check_email(ws),
+            _check_system(ws),
+            return_exceptions=True,
+        )
+        # Normalise exceptions to error dicts
+        clean: list[dict] = []
+        for i, r in enumerate(results):
+            systems = ["weather", "market", "calendar", "email", "system"]
+            if isinstance(r, dict):
+                clean.append(r)
+            else:
+                clean.append({"system": systems[i], "status": "error", "detail": ""})
 
+        # Phase 3: speak summary if requested
         if speak:
-            parts = [greeting]
-            if context_cache.weather:
-                parts.append(f"It's {context_cache.weather}.")
-            if market_voice:
-                parts.append(market_voice)
-
-            open_tasks = await asyncio.to_thread(get_open_tasks)
-            critical = [t for t in open_tasks if t.get("priority") == "critical"]
-            if critical:
-                n = len(critical)
-                parts.append(f"You have {n} critical task{'s' if n > 1 else ''} pending, sir.")
-
-            speech = " ".join(parts)
+            speech = _build_speech(clean, now_dt.hour)
             await ws.send_json({"type": "status", "state": "thinking"})
             await speak_chunked(ws, speech)
             await ws.send_json({"type": "status", "state": "idle"})
+
     except Exception as e:
         print(f"[WS] Briefing error: {e}")
 
