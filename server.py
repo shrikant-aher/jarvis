@@ -401,7 +401,10 @@ def _fire_and_forget(coro) -> asyncio.Task:
 # ── Fast action handler ────────────────────────────────────────────────────────
 
 async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
-    """Handle fast-path actions from detect_action_fast. Returns True if handled."""
+    """Handle fast-path actions from detect_action_fast. Returns True if handled.
+
+    Caller is responsible for sending the idle status after this returns True.
+    """
     tag = action.get("action", "")
 
     if tag == "CALENDAR_QUERY":
@@ -412,7 +415,6 @@ async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
         except Exception:
             speech = "Calendar isn't responding at the moment, sir."
         await speak_chunked(ws, speech)
-        await ws.send_json({"type": "status", "state": "idle"})
         return True
 
     elif tag == "MAIL_QUERY":
@@ -423,14 +425,12 @@ async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
         except Exception:
             speech = "Mail isn't responding at the moment, sir."
         await speak_chunked(ws, speech)
-        await ws.send_json({"type": "status", "state": "idle"})
         return True
 
     elif tag == "TASK_QUERY":
         tasks = await asyncio.to_thread(get_open_tasks)
         speech = format_tasks_for_voice(tasks)
         await speak_chunked(ws, speech)
-        await ws.send_json({"type": "status", "state": "idle"})
         return True
 
     elif tag == "USAGE_QUERY":
@@ -442,7 +442,6 @@ async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
         out = summary["output_tokens"]
         speech = f"Today's API usage: {inp:,} input and {out:,} output tokens, costing ${cost:.4f} USD, sir."
         await speak_chunked(ws, speech)
-        await ws.send_json({"type": "status", "state": "idle"})
         return True
 
     elif tag == "OPEN_APP":
@@ -454,7 +453,6 @@ async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
         except Exception:
             speech = f"Opening {payload}, sir."
         await speak_chunked(ws, speech)
-        await ws.send_json({"type": "status", "state": "idle"})
         return True
 
     return False
@@ -862,6 +860,8 @@ class SessionState:
 
 # ── WebSocket handler ─────────────────────────────────────────────────────────
 
+_last_connection_time: float = 0.0
+
 # ── WebSocket briefing ────────────────────────────────────────────────────────
 
 async def _send_briefing(ws: WebSocket) -> None:
@@ -963,6 +963,7 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
     if fast_action:
         handled = await _handle_fast_action(websocket, fast_action)
         if handled:
+            await websocket.send_json({"type": "status", "state": "idle"})
             return
 
     try:
@@ -978,7 +979,7 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
         speech_text_raw, action = extract_action(response)
         print(f"[WS] JARVIS: {speech_text_raw[:80] + ('...' if len(speech_text_raw) > 80 else '')}")
         if action:
-            print(f"[WS] Action: {action['action']} — {action['payload'][:60]}")
+            print(f"[WS] Action: {action.get('action')} — {action.get('payload', '')[:60]}")
 
         # Strip markdown for TTS
         speech_text = strip_markdown(speech_text_raw)
@@ -1013,7 +1014,6 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
 # ── REST: usage ───────────────────────────────────────────────────────────────
 
 _SESSION_START = time.time()
-_last_connection_time: float = 0.0
 
 _INPUT_COST_PER_M  = 3.00   # USD per million input tokens (Sonnet)
 _OUTPUT_COST_PER_M = 15.00  # USD per million output tokens (Sonnet)
