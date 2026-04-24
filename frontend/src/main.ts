@@ -4,7 +4,7 @@ import { createVoiceInput, createAudioPlayer } from "./voice";
 import { openSettings, checkFirstTimeSetup } from "./settings";
 import { initDashboard, updateAgents, addAgentFromTask, completeAgent, type Agent } from "./dashboard";
 import { openWebView, closeWebView } from "./webview";
-import { initBriefing, showBriefingCard, hideBriefingCard } from "./briefing";
+import { initBriefing, showBriefingCard, hideBriefingCard, showBootCard, updateBootRow } from "./briefing";
 
 type AppState = "idle" | "listening" | "thinking" | "speaking";
 
@@ -19,8 +19,15 @@ const btnRestart  = document.getElementById("btn-restart") as HTMLButtonElement;
 const btnFixSelf  = document.getElementById("btn-fix-self") as HTMLButtonElement;
 
 const orb         = createOrb(canvas);
-const _wsProto    = window.location.protocol === "https:" ? "wss:" : "ws:";
-const socket      = createSocket(`${_wsProto}//${window.location.host}/ws/voice`);
+
+// In Tauri production the page is served from tauri:// — no Vite proxy.
+// Connect directly to the Python backend on HTTP.
+const _isTauriProd = ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)
+  && window.location.port !== "5173";
+const _wsUrl = _isTauriProd
+  ? "ws://localhost:8340/ws/voice"
+  : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}/ws/voice`;
+const socket      = createSocket(_wsUrl);
 const audioPlayer = createAudioPlayer();
 const voiceInput  = createVoiceInput();
 initDashboard();
@@ -113,6 +120,14 @@ socket.onMessage((msg) => {
     updateAgents(msg.agents as Agent[]);
   } else if (msg.type === "open_webview") {
     openWebView(msg.url as string).catch(() => {});
+  } else if (msg.type === "boot_start") {
+    showBootCard(msg.systems as string[]);
+  } else if (msg.type === "boot_progress") {
+    updateBootRow(
+      msg.system as string,
+      msg.status as "ok" | "error",
+      msg.detail as string,
+    );
   } else if (msg.type === "briefing_card") {
     showBriefingCard(msg as any);
   } else if (msg.type === "action_queued") {
@@ -200,6 +215,24 @@ function showToast(msg: string, durationMs: number) {
   }, durationMs);
 }
 
+// ── Device location → backend (for accurate weather) ─────────────────────────
+
+function sendLocation() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const base = _isTauriProd ? "http://localhost:8340" : "";
+      fetch(`${base}/api/location`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      }).catch(() => {});
+    },
+    () => { /* permission denied or unavailable — silently ignore */ },
+    { timeout: 8000, maximumAge: 300_000 },
+  );
+}
+
 // ── Startup ───────────────────────────────────────────────────────────────────
 
 // Connect analyser to orb
@@ -233,6 +266,7 @@ async function startAmbient() {
 }
 
 setTimeout(checkFirstTimeSetup, 2000);
+sendLocation();
 
 // ── Tauri window controls ─────────────────────────────────────────────────────
 
