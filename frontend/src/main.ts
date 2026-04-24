@@ -233,3 +233,17 @@ async function startAmbient() {
 }
 
 setTimeout(checkFirstTimeSetup, 2000);
+
+// ── Tauri window controls ─────────────────────────────────────────────────────
+
+if ("__TAURI_INTERNALS__" in window || "__TAURI__" in window) {
+  const wcEl = document.getElementById("window-controls");
+  if (wcEl) wcEl.classList.add("visible");
+
+  import("@tauri-apps/api/window").then(({ getCurrentWindow }) => {
+    const win = getCurrentWindow();
+    document.getElementById("btn-wc-close")   ?.addEventListener("click", () => win.close());
+    document.getElementById("btn-wc-minimize")?.addEventListener("click", () => win.minimize());
+    document.getElementById("btn-wc-maximize")?.addEventListener("click", () => win.toggleMaximize());
+  }).catch(() => {/* not in Tauri */});
+}
