@@ -48,6 +48,7 @@ DEFAULT_PORT         = 8340
 ANTHROPIC_API_KEY    = os.getenv("ANTHROPIC_API_KEY", "")
 ELEVENLABS_API_KEY   = os.getenv("ELEVENLABS_API_KEY", "")
 GROQ_API_KEY         = os.getenv("GROQ_API_KEY", "")
+GROQ_STT_LANGUAGE    = os.getenv("GROQ_STT_LANGUAGE", "en")
 FISH_API_KEY         = os.getenv("FISH_API_KEY", "")
 
 # ── FastAPI app ──────────────────────────────────────────────────────────────
@@ -265,6 +266,20 @@ def detect_action_fast(text: str) -> dict | None:
         "how much have", "usage today",
     )):
         return {"action": "USAGE_QUERY"}
+
+    # Language switch
+    _LANG_SWITCH_MAP = {
+        "czech": "cs", "česky": "cs", "čeština": "cs", "mluvím česky": "cs",
+        "english": "en", "anglicky": "en",
+        "german": "de", "deutsch": "de",
+        "french": "fr", "français": "fr",
+        "spanish": "es", "español": "es",
+        "portuguese": "pt", "italian": "it",
+    }
+    if "switch to" in t or "speak" in t or "mluvím" in t or "přepni" in t:
+        for name, code in _LANG_SWITCH_MAP.items():
+            if name in t:
+                return {"action": "LANG_SWITCH", "payload": code}
 
     # Computer Use — interactive screen control
     if t.startswith("use computer") or "computer use" in t or "control my computer" in t:
@@ -958,6 +973,7 @@ class SessionState:
     session_summary: str = ""
     turn_count: int = 0
     planner: object = None  # TaskPlanner when BUILD is in progress
+    language: str = "en"   # STT language code (e.g. "en", "cs", "de")
 
 
 # ── WebSocket handler ─────────────────────────────────────────────────────────
@@ -1050,6 +1066,7 @@ async def websocket_voice(websocket: WebSocket):
     global _last_connection_time
     await websocket.accept()
     session = SessionState()
+    session.language = GROQ_STT_LANGUAGE
     print("[WS] Client connected")
 
     # Send briefing greeting if more than 60 seconds since last connection
@@ -1072,7 +1089,7 @@ async def websocket_voice(websocket: WebSocket):
                 b64 = data.get("data", "")
                 if b64:
                     audio_bytes = base64.b64decode(b64)
-                    text = await transcribe_audio(audio_bytes)
+                    text = await transcribe_audio(audio_bytes, language=session.language)
                     if text:
                         await _handle_message(websocket, session, text)
 
@@ -1127,6 +1144,15 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
     # Fast-path: handle obvious commands without calling LLM
     fast_action = detect_action_fast(text)
     if fast_action:
+        if fast_action.get("action") == "LANG_SWITCH":
+            lang_code = fast_action.get("payload", "en")
+            session.language = lang_code
+            lang_names = {"cs": "Czech", "en": "English", "de": "German",
+                          "fr": "French", "es": "Spanish", "pt": "Portuguese", "it": "Italian"}
+            lang_name = lang_names.get(lang_code, lang_code)
+            await speak_chunked(websocket, f"Switching to {lang_name}, sir.")
+            await websocket.send_json({"type": "status", "state": "idle"})
+            return
         handled = await _handle_fast_action(websocket, fast_action)
         if handled:
             await websocket.send_json({"type": "status", "state": "idle"})

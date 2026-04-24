@@ -99,3 +99,37 @@ def test_api_projects_endpoint():
     data = resp.json()
     assert "projects" in data
     _s.scan_projects = original
+
+
+# ── Multi-language STT ────────────────────────────────────────────────────────
+
+def test_fast_detect_lang_switch_czech():
+    result = server.detect_action_fast("switch to Czech")
+    assert result is not None
+    assert result["action"] == "LANG_SWITCH"
+    assert result["payload"] == "cs"
+
+
+def test_fast_detect_lang_switch_english():
+    result = server.detect_action_fast("switch to English")
+    assert result is not None
+    assert result["action"] == "LANG_SWITCH"
+    assert result["payload"] == "en"
+
+
+def test_fast_detect_lang_switch_mluvim_cesky():
+    result = server.detect_action_fast("mluvím česky")
+    assert result is not None
+    assert result["action"] == "LANG_SWITCH"
+    assert result["payload"] == "cs"
+
+
+def test_fast_detect_no_lang_match():
+    result = server.detect_action_fast("tell me about music")
+    assert result is None or result.get("action") != "LANG_SWITCH"
+
+
+def test_session_state_has_language_field():
+    s = server.SessionState()
+    assert hasattr(s, "language")
+    assert isinstance(s.language, str)
