@@ -25,9 +25,20 @@
       </button>
     </div>
     <div id="menu-dropdown" style="display:none">
+      <button id="btn-settings">Settings</button>
       <button id="btn-restart">Restart Server</button>
       <button id="btn-fix-self">Fix Yourself</button>
     </div>
+    <div id="settings-panel" class="settings-panel settings-hidden">
+      <div class="settings-header">
+        <span>Settings</span>
+        <button id="settings-close">✕</button>
+      </div>
+      <div class="settings-body" id="settings-body">
+        <!-- populated by settings.ts -->
+      </div>
+    </div>
+    <div id="settings-overlay" class="settings-overlay settings-hidden"></div>
     <div id="status-text"></div>
     <div id="jarvis-label">JARVIS</div>
     <div id="error-text"></div>

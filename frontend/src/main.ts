@@ -1,6 +1,7 @@
 import { createOrb, type OrbState } from "./orb";
 import { createSocket } from "./ws";
 import { createVoiceInput, createAudioPlayer } from "./voice";
+import { openSettings, checkFirstTimeSetup } from "./settings";
 
 type AppState = "idle" | "listening" | "thinking" | "speaking";
 
@@ -10,6 +11,7 @@ const errorEl     = document.getElementById("error-text")  as HTMLDivElement;
 const btnMute     = document.getElementById("btn-mute")    as HTMLButtonElement;
 const btnMenu     = document.getElementById("btn-menu")    as HTMLButtonElement;
 const menuDrop    = document.getElementById("menu-dropdown") as HTMLDivElement;
+const btnSettings = document.getElementById("btn-settings") as HTMLButtonElement;
 const btnRestart  = document.getElementById("btn-restart") as HTMLButtonElement;
 const btnFixSelf  = document.getElementById("btn-fix-self") as HTMLButtonElement;
 
@@ -136,6 +138,11 @@ document.addEventListener("click", () => {
   menuDrop.style.display = "none";
 });
 
+btnSettings.addEventListener("click", () => {
+  menuDrop.style.display = "none";
+  openSettings();
+});
+
 btnRestart.addEventListener("click", async () => {
   menuDrop.style.display = "none";
   await fetch("/api/restart", { method: "POST" });
@@ -185,3 +192,5 @@ audioPlayer.ensureUnlocked();
 ["click", "keydown", "touchstart"].forEach((ev) =>
   document.addEventListener(ev, () => audioPlayer.ensureUnlocked(), { once: true })
 );
+
+setTimeout(checkFirstTimeSetup, 2000);
