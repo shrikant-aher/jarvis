@@ -44,29 +44,29 @@ interface SpeechRecognitionErrorEvent extends Event {
 
 export interface VoiceInput {
   start(): void;
-  pause(): void;   // uses abort() — critical, do NOT use stop()
+  pause(): void;
   resume(): void;
   onTranscript(handler: (text: string) => void): void;
   onError(handler: (msg: string) => void): void;
 }
 
 export function createVoiceInput(): VoiceInput {
-  const SpeechRecognition =
+  const SpeechRecognitionCtor =
     (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognition })
       .webkitSpeechRecognition ??
     (window as unknown as { SpeechRecognition?: new () => SpeechRecognition })
       .SpeechRecognition;
 
-  if (!SpeechRecognition) {
-    return {
-      start() {},
-      pause() {},
-      resume() {},
-      onTranscript() {},
-      onError(h) { h("Speech recognition not supported. Use Chrome."); },
-    };
+  // Web Speech API available (Chrome/browser) — use it
+  if (SpeechRecognitionCtor) {
+    return _createWebSpeechInput(SpeechRecognitionCtor);
   }
 
+  // Tauri / non-Chrome: MediaRecorder + VAD + Groq Whisper
+  return _createMediaRecorderInput();
+}
+
+function _createWebSpeechInput(SpeechRecognition: new () => SpeechRecognition): VoiceInput {
   const recognition = new SpeechRecognition();
   recognition.continuous = true;
   recognition.interimResults = true;
@@ -96,7 +96,6 @@ export function createVoiceInput(): VoiceInput {
     if (event.error === "not-allowed") {
       errorHandlers.forEach((h) => h("Microphone access denied. Check browser permissions."));
     }
-    // "no-speech" and "aborted" are expected — ignore them
   };
 
   return {
@@ -109,7 +108,6 @@ export function createVoiceInput(): VoiceInput {
       paused = true;
       // CRITICAL: use abort() not stop() — stop() flushes buffered audio
       // through the recognizer, causing JARVIS's own voice to be transcribed.
-      // abort() discards buffered audio immediately.
       try { recognition.abort(); } catch { /* already stopped */ }
     },
     resume() {
@@ -117,6 +115,143 @@ export function createVoiceInput(): VoiceInput {
       if (shouldListen) {
         try { recognition.start(); } catch { /* already running */ }
       }
+    },
+    onTranscript(handler) { transcriptHandlers.push(handler); },
+    onError(handler) { errorHandlers.push(handler); },
+  };
+}
+
+function _createMediaRecorderInput(): VoiceInput {
+  const transcriptHandlers: Array<(t: string) => void> = [];
+  const errorHandlers: Array<(msg: string) => void> = [];
+
+  let shouldListen = false;
+  let paused = false;
+  let stream: MediaStream | null = null;
+  let mediaRecorder: MediaRecorder | null = null;
+  let audioChunks: Blob[] = [];
+  let vadCtx: AudioContext | null = null;
+  let analyser: AnalyserNode | null = null;
+  let vadInterval: ReturnType<typeof setInterval> | null = null;
+
+  let isRecording = false;
+  let silenceStart = 0;
+  let recordStart = 0;
+
+  const RMS_THRESHOLD  = 0.012;  // voice activity threshold
+  const SILENCE_MS     = 1200;   // ms of silence before we stop
+  const MIN_RECORD_MS  = 400;    // discard very short bursts (noise)
+
+  function getRMS(): number {
+    if (!analyser) return 0;
+    const buf = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    return Math.sqrt(sum / buf.length);
+  }
+
+  function startRec() {
+    if (!stream || isRecording) return;
+    isRecording = true;
+    recordStart = Date.now();
+    audioChunks = [];
+    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? "audio/webm;codecs=opus"
+      : "audio/webm";
+    mediaRecorder = new MediaRecorder(stream, { mimeType });
+    mediaRecorder.ondataavailable = (e) => {
+      if (e.data.size > 0) audioChunks.push(e.data);
+    };
+    mediaRecorder.onstop = sendChunks;
+    mediaRecorder.start(100);
+  }
+
+  function stopRec() {
+    if (!isRecording || !mediaRecorder) return;
+    isRecording = false;
+    try { mediaRecorder.stop(); } catch { /* already stopped */ }
+  }
+
+  async function sendChunks() {
+    const chunks = audioChunks.splice(0);
+    if (chunks.length === 0) { resumeVAD(); return; }
+    const blob = new Blob(chunks, { type: "audio/webm" });
+    try {
+      const resp = await fetch("/api/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "audio/webm" },
+        body: blob,
+      });
+      const data = await resp.json() as { text?: string };
+      const text = data.text?.trim();
+      if (text) transcriptHandlers.forEach((h) => h(text));
+    } catch { /* ignore */ }
+    resumeVAD();
+  }
+
+  function resumeVAD() {
+    if (shouldListen && !paused) startVAD();
+  }
+
+  function startVAD() {
+    stopVAD();
+    silenceStart = Date.now();
+    vadInterval = setInterval(() => {
+      if (!shouldListen || paused) { stopVAD(); return; }
+      const rms = getRMS();
+      if (rms > RMS_THRESHOLD) {
+        if (!isRecording) startRec();
+        silenceStart = Date.now();
+      } else if (isRecording) {
+        const silenced = Date.now() - silenceStart > SILENCE_MS;
+        const longEnough = Date.now() - recordStart > MIN_RECORD_MS;
+        if (silenced && longEnough) { stopVAD(); stopRec(); }
+      }
+    }, 50);
+  }
+
+  function stopVAD() {
+    if (vadInterval) { clearInterval(vadInterval); vadInterval = null; }
+  }
+
+  async function initStream() {
+    if (stream) return true;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      vadCtx = new AudioContext();
+      const src = vadCtx.createMediaStreamSource(stream);
+      analyser = vadCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.3;
+      src.connect(analyser);
+      return true;
+    } catch {
+      errorHandlers.forEach((h) => h("Microphone access denied."));
+      return false;
+    }
+  }
+
+  return {
+    start() {
+      shouldListen = true;
+      paused = false;
+      initStream().then((ok) => { if (ok && shouldListen && !paused) startVAD(); });
+    },
+    pause() {
+      paused = true;
+      stopVAD();
+      if (isRecording) {
+        isRecording = false;
+        try { mediaRecorder?.stop(); } catch { /* */ }
+        audioChunks = []; // discard — don't send while paused
+      }
+    },
+    resume() {
+      paused = false;
+      if (!shouldListen) return;
+      if (stream) startVAD();
+      else initStream().then((ok) => { if (ok && shouldListen && !paused) startVAD(); });
     },
     onTranscript(handler) { transcriptHandlers.push(handler); },
     onError(handler) { errorHandlers.push(handler); },
@@ -141,12 +276,14 @@ export function createAudioPlayer(): AudioPlayer {
   analyser.smoothingTimeConstant = 0.8;
   analyser.connect(audioCtx.destination);
 
+  // Auto-resume immediately — works in Tauri, silently no-ops in suspended browsers
+  audioCtx.resume().catch(() => {});
+
   let currentSource: AudioBufferSourceNode | null = null;
   const queue: AudioBuffer[] = [];
   let playing = false;
   const finishedHandlers: Array<() => void> = [];
 
-  // Auto-unlock overlay
   let unlockOverlay: HTMLDivElement | null = null;
 
   function showUnlockOverlay() {
@@ -156,7 +293,7 @@ export function createAudioPlayer(): AudioPlayer {
     unlockOverlay.innerHTML = `
       <div class="unlock-inner">
         <div class="unlock-title">CLICK TO ENABLE AUDIO</div>
-        <div class="unlock-sub">Chrome requires one click before I can speak, sir.</div>
+        <div class="unlock-sub">One click and I can speak, sir.</div>
       </div>`;
     Object.assign(unlockOverlay.style, {
       position: "fixed", inset: "0", zIndex: "999",
@@ -199,7 +336,6 @@ export function createAudioPlayer(): AudioPlayer {
 
   return {
     enqueue(base64Mp3) {
-      // Decode base64 → ArrayBuffer → AudioBuffer
       const binary = atob(base64Mp3);
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -217,6 +353,7 @@ export function createAudioPlayer(): AudioPlayer {
     getAnalyser() { return analyser; },
     onFinished(cb) { finishedHandlers.push(cb); },
     ensureUnlocked() {
+      audioCtx.resume().catch(() => {});
       if (audioCtx.state === "suspended") showUnlockOverlay();
     },
   };

@@ -17,8 +17,8 @@
         "width": 900,
         "height": 700,
         "resizable": true,
-        "decorations": false,
-        "transparent": false,
+        "titleBarStyle": "overlay",
+        "hiddenTitle": true,
         "center": true
       }
     ],
