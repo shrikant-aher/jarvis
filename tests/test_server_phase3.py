@@ -133,3 +133,30 @@ def test_session_state_has_language_field():
     s = server.SessionState()
     assert hasattr(s, "language")
     assert isinstance(s.language, str)
+
+
+# ── /api/wake endpoint ────────────────────────────────────────────────────────
+
+def test_api_wake_no_key_required_when_env_empty(monkeypatch):
+    monkeypatch.setattr(server, "JARVIS_WAKE_KEY", "")
+    monkeypatch.setattr(server, "_active_websockets", set())
+    client = TestClient(server.app)
+    resp = client.post("/api/wake")
+    assert resp.status_code == 200
+    assert resp.json()["clients"] == 0
+
+
+def test_api_wake_rejects_wrong_key(monkeypatch):
+    monkeypatch.setattr(server, "JARVIS_WAKE_KEY", "secret123")
+    client = TestClient(server.app)
+    resp = client.post("/api/wake", headers={"X-Jarvis-Wake-Key": "wrongkey"})
+    assert resp.status_code == 401
+
+
+def test_api_wake_accepts_correct_key(monkeypatch):
+    monkeypatch.setattr(server, "JARVIS_WAKE_KEY", "secret123")
+    monkeypatch.setattr(server, "_active_websockets", set())
+    client = TestClient(server.app)
+    resp = client.post("/api/wake", headers={"X-Jarvis-Wake-Key": "secret123"})
+    assert resp.status_code == 200
+    assert "clients" in resp.json()

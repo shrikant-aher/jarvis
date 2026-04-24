@@ -49,6 +49,7 @@ ANTHROPIC_API_KEY    = os.getenv("ANTHROPIC_API_KEY", "")
 ELEVENLABS_API_KEY   = os.getenv("ELEVENLABS_API_KEY", "")
 GROQ_API_KEY         = os.getenv("GROQ_API_KEY", "")
 GROQ_STT_LANGUAGE    = os.getenv("GROQ_STT_LANGUAGE", "en")
+JARVIS_WAKE_KEY      = os.getenv("JARVIS_WAKE_KEY", "")
 FISH_API_KEY         = os.getenv("FISH_API_KEY", "")
 
 # ── FastAPI app ──────────────────────────────────────────────────────────────
@@ -978,6 +979,7 @@ class SessionState:
 
 # ── WebSocket handler ─────────────────────────────────────────────────────────
 
+_active_websockets: set[WebSocket] = set()
 _last_connection_time: float = 0.0
 
 # ── Computer Use runner ───────────────────────────────────────────────────────
@@ -1065,6 +1067,7 @@ async def _send_briefing(ws: WebSocket) -> None:
 async def websocket_voice(websocket: WebSocket):
     global _last_connection_time
     await websocket.accept()
+    _active_websockets.add(websocket)
     session = SessionState()
     session.language = GROQ_STT_LANGUAGE
     print("[WS] Client connected")
@@ -1109,6 +1112,8 @@ async def websocket_voice(websocket: WebSocket):
         print("[WS] Client disconnected")
     except Exception as e:
         print(f"[WS] Error: {e}")
+    finally:
+        _active_websockets.discard(websocket)
 
 
 async def _handle_message(websocket: WebSocket, session: SessionState, text: str):
@@ -1435,6 +1440,22 @@ async def settings_test_fish(request: Request):
         return {"ok": resp.status_code == 200}
     except Exception as e:
         return {"ok": False, "error": str(e)[:100]}
+
+
+# ── REST: wake ────────────────────────────────────────────────────────────────
+
+@app.post("/api/wake")
+async def api_wake(request: Request):
+    """Trigger a briefing on all connected WebSocket clients. Requires X-Jarvis-Wake-Key header if JARVIS_WAKE_KEY is set."""
+    if JARVIS_WAKE_KEY:
+        provided = request.headers.get("X-Jarvis-Wake-Key", "")
+        if provided != JARVIS_WAKE_KEY:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=401, detail="Invalid wake key")
+    live = list(_active_websockets)
+    for ws in live:
+        _fire_and_forget(_send_briefing(ws))
+    return {"status": "ok", "clients": len(live)}
 
 
 # ── REST: restart ─────────────────────────────────────────────────────────────
