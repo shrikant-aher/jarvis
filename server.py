@@ -299,6 +299,16 @@ class _ContextCache:
 
 context_cache = _ContextCache()
 
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _fire_and_forget(coro) -> asyncio.Task:
+    """Schedule a coroutine as a background task with a strong reference."""
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return task
+
 
 def _refresh_context_loop():
     """Background daemon thread: refresh weather and screen every 30s."""
@@ -622,11 +632,16 @@ async def websocket_voice(websocket: WebSocket):
                         await _handle_message(websocket, session, text)
 
             elif msg_type == "fix_self":
+                await websocket.send_json({"type": "status", "state": "thinking"})
                 await speak_chunked(
                     websocket,
                     "Running self-diagnostics, sir. One moment.",
                 )
                 await websocket.send_json({"type": "status", "state": "idle"})
+
+            else:
+                if msg_type:
+                    print(f"[WS] Unknown message type: {msg_type}")
 
     except WebSocketDisconnect:
         print("[WS] Client disconnected")
@@ -648,36 +663,40 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
     # Signal thinking
     await websocket.send_json({"type": "status", "state": "thinking"})
 
-    # Generate response
-    response = await generate_response(
-        text,
-        session.history,
-        session.last_response,
-        session.session_summary,
-    )
-    print(f"[WS] JARVIS: {response[:80]}...")
+    try:
+        # Generate response
+        response = await generate_response(
+            text,
+            session.history,
+            session.last_response,
+            session.session_summary,
+        )
+        print(f"[WS] JARVIS: {response[:80] + ('...' if len(response) > 80 else '')}")
 
-    # Strip markdown for TTS
-    speech_text = strip_markdown(response)
+        # Strip markdown for TTS
+        speech_text = strip_markdown(response)
 
-    # Deliver speech
-    await speak_chunked(websocket, speech_text, full_text_for_ui=response)
+        # Deliver speech
+        await speak_chunked(websocket, speech_text, full_text_for_ui=response)
 
-    # Update session state
-    session.history.append({"role": "user", "content": text})
-    session.history.append({"role": "assistant", "content": response})
-    session.last_response = response
-    session.turn_count += 1
+        # Update session state
+        session.history.append({"role": "user", "content": text})
+        session.history.append({"role": "assistant", "content": response})
+        if len(session.history) > 60:
+            session.history = session.history[-60:]
+        session.last_response = response
+        session.turn_count += 1
 
-    # Rolling session summary every 5 turns when history is large
-    if session.turn_count % 5 == 0 and len(session.history) > 20:
-        asyncio.create_task(_update_session_summary(session))
+        # Rolling session summary every 5 turns when history is large
+        if session.turn_count % 5 == 0 and len(session.history) > 20:
+            _fire_and_forget(_update_session_summary(session))
 
-    # Extract memories asynchronously (fire-and-forget)
-    if len(text) > 15 and anthropic_client:
-        asyncio.create_task(extract_memories(text, response, anthropic_client))
+        # Extract memories asynchronously (fire-and-forget)
+        if len(text) > 15 and anthropic_client:
+            _fire_and_forget(extract_memories(text, response, anthropic_client))
 
-    await websocket.send_json({"type": "status", "state": "idle"})
+    finally:
+        await websocket.send_json({"type": "status", "state": "idle"})
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
