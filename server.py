@@ -377,6 +377,8 @@ from memory import (
 class _ContextCache:
     weather: str = ""
     screen: str = ""
+    calendar: str = ""
+    mail: str = ""
 
 context_cache = _ContextCache()
 
@@ -410,6 +412,22 @@ def _refresh_context_loop():
                 context_cache.screen = result.stdout.strip()[:200]
         except Exception as e:
             print(f"[ctx] screen refresh error: {e}")
+
+        # Calendar context
+        try:
+            from calendar_access import get_todays_events, format_events_for_context
+            events = get_todays_events()
+            context_cache.calendar = format_events_for_context(events)
+        except Exception as e:
+            print(f"[ctx] calendar refresh error: {e}")
+
+        # Mail context
+        try:
+            from mail_access import get_unread_count, format_unread_summary
+            unread = get_unread_count()
+            context_cache.mail = format_unread_summary(unread)
+        except Exception as e:
+            print(f"[ctx] mail refresh error: {e}")
 
         time.sleep(30)
 
@@ -464,8 +482,8 @@ async def generate_response(
             current_time=now_str,
             weather_info=context_cache.weather or "unavailable",
             screen_context=context_cache.screen or "unknown",
-            calendar_context="",
-            mail_context="",
+            calendar_context=context_cache.calendar or "Not loaded yet.",
+            mail_context=context_cache.mail or "Not loaded yet.",
             active_tasks=format_tasks_for_voice(await asyncio.to_thread(get_open_tasks)),
             dispatch_context="",
             known_projects="",
