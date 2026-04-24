@@ -196,6 +196,87 @@ def chunk_text(text: str) -> list[tuple[str, float]]:
     return chunks
 
 
+# ── Action tag system ─────────────────────────────────────────────────────────
+
+ACTION_TAGS = (
+    "BUILD", "BROWSE", "RESEARCH", "OPEN_TERMINAL", "PROMPT_PROJECT",
+    "RUN_SKILL", "ADD_TASK", "ADD_NOTE", "COMPLETE_TASK", "REMEMBER",
+    "CREATE_NOTE", "READ_NOTE", "SCREEN", "OPEN_APP", "TELEGRAM",
+    "CREATE_VIDEO", "OPEN_CALENDAR", "SCHEDULE_EVENT",
+)
+
+_ACTION_PATTERN = re.compile(
+    r'\[ACTION:(' + '|'.join(ACTION_TAGS) + r')\]\s*(.*?)$',
+    re.DOTALL,
+)
+
+
+def extract_action(text: str) -> tuple[str, dict | None]:
+    """Extract [ACTION:TAG] payload from LLM response.
+
+    Returns (clean_text_for_tts, action_dict_or_None).
+    clean_text is everything before the tag.
+    """
+    m = _ACTION_PATTERN.search(text)
+    if not m:
+        return text, None
+    clean = text[:m.start()].strip()
+    return clean, {"action": m.group(1), "payload": m.group(2).strip()}
+
+
+# ── Fast action detection ──────────────────────────────────────────────────────
+
+def detect_action_fast(text: str) -> dict | None:
+    """Keyword-based detection for obvious voice commands. No LLM needed.
+
+    Only processes messages ≤25 words. Returns action dict or None to fall through to LLM.
+    """
+    words = text.split()
+    if len(words) > 25:
+        return None
+    t = text.lower()
+
+    # Calendar / schedule
+    if any(k in t for k in (
+        "my calendar", "my schedule", "my meetings", "what's on today",
+        "what do i have today", "open calendar", "show me my schedule",
+        "any meetings", "today's events",
+    )):
+        return {"action": "CALENDAR_QUERY"}
+
+    # Mail / email
+    if any(k in t for k in (
+        "check my email", "any new emails", "unread mail", "check email",
+        "my inbox", "new messages", "any emails",
+    )):
+        return {"action": "MAIL_QUERY"}
+
+    # Tasks
+    if any(k in t for k in (
+        "my tasks", "my to do", "open tasks", "what are my tasks",
+        "show tasks", "task list",
+    )):
+        return {"action": "TASK_QUERY"}
+
+    # Usage / cost
+    if any(k in t for k in (
+        "api cost", "token usage", "what's the cost", "api usage",
+        "how much have", "usage today",
+    )):
+        return {"action": "USAGE_QUERY"}
+
+    # Open specific apps
+    for app in (
+        "spotify", "chrome", "finder", "messages", "calendar",
+        "mail", "notes", "terminal", "safari", "slack",
+        "notion", "figma", "vs code", "xcode",
+    ):
+        if f"open {app}" in t:
+            return {"action": "OPEN_APP", "payload": app}
+
+    return None
+
+
 # ── API clients ───────────────────────────────────────────────────────────────
 
 import anthropic as _anthropic
