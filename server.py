@@ -203,7 +203,7 @@ ACTION_TAGS = (
     "BUILD", "BROWSE", "RESEARCH", "OPEN_TERMINAL", "PROMPT_PROJECT",
     "RUN_SKILL", "ADD_TASK", "ADD_NOTE", "COMPLETE_TASK", "REMEMBER",
     "CREATE_NOTE", "READ_NOTE", "SCREEN", "OPEN_APP", "TELEGRAM",
-    "CREATE_VIDEO", "OPEN_CALENDAR", "SCHEDULE_EVENT",
+    "CREATE_VIDEO", "OPEN_CALENDAR", "SCHEDULE_EVENT", "COMPUTER_USE",
 )
 
 _ACTION_PATTERN = re.compile(
@@ -265,6 +265,10 @@ def detect_action_fast(text: str) -> dict | None:
         "how much have", "usage today",
     )):
         return {"action": "USAGE_QUERY"}
+
+    # Computer Use — interactive screen control
+    if t.startswith("use computer") or "computer use" in t or "control my computer" in t:
+        return {"action": "COMPUTER_USE_QUERY", "payload": text}
 
     # Screen
     if any(k in t for k in (
@@ -512,6 +516,11 @@ async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
         await speak_chunked(ws, speech)
         return True
 
+    elif tag == "COMPUTER_USE_QUERY":
+        instruction = action.get("payload", "")
+        await _run_computer_use(ws, instruction)
+        return True
+
     return False
 
 
@@ -523,7 +532,10 @@ async def _dispatch_action(ws: WebSocket, action: dict, session: SessionState) -
     payload = action.get("payload", "")
 
     try:
-        if tag == "BUILD":
+        if tag == "COMPUTER_USE":
+            _fire_and_forget(_run_computer_use(ws, payload))
+
+        elif tag == "BUILD":
             from planner import TaskPlanner
             planner = TaskPlanner()
             first_q = planner.start_planning(payload)
@@ -951,6 +963,24 @@ class SessionState:
 # ── WebSocket handler ─────────────────────────────────────────────────────────
 
 _last_connection_time: float = 0.0
+
+# ── Computer Use runner ───────────────────────────────────────────────────────
+
+async def _run_computer_use(ws: WebSocket, instruction: str) -> None:
+    """Run a Computer Use task and deliver the result via WebSocket speech."""
+    if not anthropic_client:
+        await speak_chunked(ws, "Computer Use requires the Anthropic API key, sir.")
+        return
+    try:
+        from computer_use import execute_task
+        await ws.send_json({"type": "status", "state": "working"})
+        result = await asyncio.to_thread(execute_task, instruction, anthropic_client, 5)
+        summary = result[:150] + "..." if len(result) > 150 else result
+        await speak_chunked(ws, summary or "Done, sir.")
+    except Exception as e:
+        print(f"[ComputerUse] Error: {e}")
+        await speak_chunked(ws, "Computer Use ran into a problem, sir.")
+
 
 # ── Work session runner ───────────────────────────────────────────────────────
 
