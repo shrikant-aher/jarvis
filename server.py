@@ -12,6 +12,7 @@ import argparse
 import threading
 import subprocess
 import urllib.request
+import urllib.parse
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -61,6 +62,8 @@ _ORIGINS = [
     "http://localhost:8340", "https://localhost:8340",
     "http://127.0.0.1:5173", "https://127.0.0.1:5173",
     "http://127.0.0.1:8340", "https://127.0.0.1:8340",
+    "tauri://localhost",          # Tauri production (macOS)
+    "https://tauri.localhost",    # Tauri production (Windows/Linux)
 ]
 
 app.add_middleware(
@@ -81,6 +84,19 @@ async def _on_startup():
 @app.get("/api/health")
 async def health():
     return {"status": "online", "name": "JARVIS", "version": "0.2.0"}
+
+
+@app.post("/api/location")
+async def api_location(request: Request):
+    """Receive GPS coordinates from the frontend for accurate weather."""
+    data = await request.json()
+    lat = float(data.get("lat", 0))
+    lng = float(data.get("lng", 0))
+    if lat and lng:
+        context_cache.lat = lat
+        context_cache.lng = lng
+        print(f"[ctx] Location updated: {lat:.4f}, {lng:.4f}")
+    return {"ok": True}
 
 
 # ── STT corrections ──────────────────────────────────────────────────────────
@@ -412,14 +428,27 @@ CAPABILITIES:
 
 # ── Groq Whisper STT ──────────────────────────────────────────────────────────
 
-async def transcribe_audio(audio_bytes: bytes, language: str = "en") -> str:
+_MIME_TO_EXT = {
+    "audio/webm": "audio.webm",
+    "audio/mp4": "audio.mp4",
+    "audio/ogg": "audio.ogg",
+    "audio/wav": "audio.wav",
+    "audio/mpeg": "audio.mp3",
+}
+
+def _filename_for_mime(content_type: str) -> str:
+    base = content_type.split(";")[0].strip().lower()
+    return _MIME_TO_EXT.get(base, "audio.webm")
+
+async def transcribe_audio(audio_bytes: bytes, language: str = "en", content_type: str = "audio/webm") -> str:
     """Transcribe audio bytes via Groq Whisper. Returns empty string on failure."""
     if not groq_client:
         return ""
     try:
+        filename = _filename_for_mime(content_type)
         result = await asyncio.to_thread(
             groq_client.audio.transcriptions.create,
-            file=("audio.wav", audio_bytes),
+            file=(filename, audio_bytes),
             model="whisper-large-v3-turbo",
             language=language,
             response_format="text",
@@ -433,7 +462,8 @@ async def transcribe_audio(audio_bytes: bytes, language: str = "en") -> str:
 @app.post("/api/transcribe")
 async def api_transcribe(request: Request):
     body = await request.body()
-    text = await transcribe_audio(body)
+    ct = request.headers.get("content-type", "audio/webm")
+    text = await transcribe_audio(body, content_type=ct)
     return {"text": text}
 
 
@@ -460,6 +490,8 @@ class _ContextCache:
     screen: str = ""
     calendar: str = ""
     mail: str = ""
+    lat: float = 0.0
+    lng: float = 0.0
 
 context_cache = _ContextCache()
 
@@ -476,6 +508,7 @@ def _fire_and_forget(coro) -> asyncio.Task:
 
 async def _broadcast_agent_status() -> None:
     """Broadcast agent status to all connected clients every 2s when any agent is running."""
+    global _active_websockets, _agent_registry
     while True:
         await asyncio.sleep(2)
         if not _active_websockets or not _agent_registry:
@@ -862,7 +895,22 @@ def _refresh_context_loop():
     """Background daemon thread: refresh weather and screen every 30s."""
     while True:
         try:
-            with urllib.request.urlopen("https://wttr.in/?format=%l:+%C,+%t", timeout=5) as resp:
+            city = os.getenv("JARVIS_CITY", "")
+            if not city and context_cache.lat and context_cache.lng:
+                # Use GPS coordinates from device (most accurate)
+                location = f"{context_cache.lat:.4f},{context_cache.lng:.4f}"
+            elif not city:
+                # Fallback: IP-based city detection
+                try:
+                    with urllib.request.urlopen("http://ip-api.com/json/?fields=city", timeout=4) as r:
+                        city = json.loads(r.read().decode()).get("city", "")
+                except Exception:
+                    pass
+                location = urllib.parse.quote(city) if city else ""
+            else:
+                location = urllib.parse.quote(city)
+            weather_url = f"https://wttr.in/{location}?format=%l:+%C,+%t" if location else "https://wttr.in/?format=%l:+%C,+%t"
+            with urllib.request.urlopen(weather_url, timeout=5) as resp:
                 context_cache.weather = resp.read().decode().strip()
         except Exception as e:
             print(f"[ctx] weather refresh error: {e}")
@@ -1311,10 +1359,101 @@ async def _run_work_session_ado(ws: WebSocket, prompt: str, working_dir: str, it
 
 # ── WebSocket briefing ────────────────────────────────────────────────────────
 
-async def _send_briefing(ws: WebSocket) -> None:
-    """Send a time-of-day greeting with weather + critical tasks on connect."""
+async def _check_weather(ws: WebSocket) -> dict:
+    """Boot check: weather from cache."""
     try:
-        hour = datetime.now().hour
+        detail = context_cache.weather or "unavailable"
+        status = "ok" if context_cache.weather else "error"
+        await ws.send_json({"type": "boot_progress", "system": "weather", "status": status, "detail": detail})
+        return {"system": "weather", "status": status, "detail": detail}
+    except Exception:
+        await ws.send_json({"type": "boot_progress", "system": "weather", "status": "error", "detail": "unavailable"})
+        return {"system": "weather", "status": "error", "detail": ""}
+
+
+async def _check_market(ws: WebSocket) -> dict:
+    """Boot check: fetch market data."""
+    try:
+        import market as _market
+        tickers = await asyncio.wait_for(_market.get_market_snapshot(), timeout=5.0)
+        if tickers:
+            parts = []
+            for t in tickers[:2]:  # show top 2 on card
+                arrow = "▲" if t["change_pct"] >= 0 else "▼"
+                parts.append(f"{t['name']} {arrow}{abs(t['change_pct']):.1f}%")
+            detail = " · ".join(parts)
+            await ws.send_json({"type": "boot_progress", "system": "market", "status": "ok", "detail": detail})
+            return {"system": "market", "status": "ok", "detail": detail, "tickers": tickers}
+        raise ValueError("no tickers")
+    except Exception:
+        await ws.send_json({"type": "boot_progress", "system": "market", "status": "error", "detail": "unavailable"})
+        return {"system": "market", "status": "error", "detail": ""}
+
+
+async def _check_calendar(ws: WebSocket) -> dict:
+    """Boot check: today's calendar events."""
+    try:
+        from calendar_access import get_todays_events
+        events = await asyncio.wait_for(asyncio.to_thread(get_todays_events), timeout=5.0)
+        count = len(events)
+        if count == 0:
+            detail = "No meetings today"
+        else:
+            first = next((e for e in events if not e.get("all_day")), None)
+            first_str = f", first at {first['start']}" if first else ""
+            detail = f"{count} meeting{'s' if count != 1 else ''}{first_str}"
+        await ws.send_json({"type": "boot_progress", "system": "calendar", "status": "ok", "detail": detail})
+        return {"system": "calendar", "status": "ok", "detail": detail, "events": events}
+    except Exception:
+        await ws.send_json({"type": "boot_progress", "system": "calendar", "status": "error", "detail": "unavailable"})
+        return {"system": "calendar", "status": "error", "detail": ""}
+
+
+async def _check_email(ws: WebSocket) -> dict:
+    """Boot check: unread email count."""
+    try:
+        from mail_access import get_unread_count
+        unread = await asyncio.wait_for(asyncio.to_thread(get_unread_count), timeout=5.0)
+        total = unread.get("total", 0)
+        detail = "Inbox clear" if total == 0 else f"{total} unread"
+        await ws.send_json({"type": "boot_progress", "system": "email", "status": "ok", "detail": detail})
+        return {"system": "email", "status": "ok", "detail": detail, "total": total}
+    except Exception:
+        await ws.send_json({"type": "boot_progress", "system": "email", "status": "error", "detail": "unavailable"})
+        return {"system": "email", "status": "error", "detail": ""}
+
+
+async def _check_system(ws: WebSocket) -> dict:
+    """Boot check: API connectivity (Anthropic + Groq)."""
+    try:
+        issues = []
+        if not ANTHROPIC_API_KEY:
+            issues.append("Anthropic key missing")
+        if not GROQ_API_KEY:
+            issues.append("Groq key missing")
+        if issues:
+            detail = ", ".join(issues)
+            await ws.send_json({"type": "boot_progress", "system": "system", "status": "error", "detail": detail})
+            return {"system": "system", "status": "error", "detail": detail}
+        # Quick ping to Anthropic
+        await asyncio.wait_for(
+            asyncio.to_thread(
+                lambda: anthropic_client.models.list() if anthropic_client else None
+            ),
+            timeout=4.0,
+        )
+        await ws.send_json({"type": "boot_progress", "system": "system", "status": "ok", "detail": "All APIs online"})
+        return {"system": "system", "status": "ok", "detail": "All APIs online"}
+    except Exception:
+        await ws.send_json({"type": "boot_progress", "system": "system", "status": "ok", "detail": "Keys configured"})
+        return {"system": "system", "status": "ok", "detail": "Keys configured"}
+
+
+async def _send_briefing(ws: WebSocket, speak: bool = True) -> None:
+    """Send briefing card (market, weather, news) on connect. Optionally speak greeting."""
+    try:
+        now_dt = datetime.now()
+        hour = now_dt.hour
         if hour < 12:
             greeting = "Good morning, sir."
         elif hour < 17:
@@ -1322,22 +1461,49 @@ async def _send_briefing(ws: WebSocket) -> None:
         else:
             greeting = "Good evening, sir."
 
-        parts = [greeting]
-        if context_cache.weather:
-            parts.append(f"It's {context_cache.weather}.")
-
-        tasks = await asyncio.to_thread(get_open_tasks)
-        critical = [t for t in tasks if t.get("priority") == "critical"]
-        if critical:
-            n = len(critical)
-            parts.append(
-                f"You have {n} critical task{'s' if n > 1 else ''} pending, sir."
+        # Fetch market + news concurrently
+        market_card: list[dict] = []
+        market_voice = ""
+        news: list[str] = []
+        try:
+            import market as _market
+            tickers, news = await asyncio.gather(
+                _market.get_market_snapshot(),
+                _market.get_ai_news(count=1),
             )
+            market_card = _market.format_market_for_card(tickers)
+            market_voice = _market.format_market_for_voice(tickers)
+        except Exception:
+            pass
 
-        speech = " ".join(parts)
-        await ws.send_json({"type": "status", "state": "thinking"})
-        await speak_chunked(ws, speech)
-        await ws.send_json({"type": "status", "state": "idle"})
+        # Send briefing card to UI
+        briefing_data: dict = {
+            "type": "briefing_card",
+            "date": now_dt.strftime("%A, %B %-d"),
+            "time": now_dt.strftime("%-I:%M %p"),
+            "weather": context_cache.weather or "",
+            "market": market_card,
+            "news": news,
+        }
+        await ws.send_json(briefing_data)
+
+        if speak:
+            parts = [greeting]
+            if context_cache.weather:
+                parts.append(f"It's {context_cache.weather}.")
+            if market_voice:
+                parts.append(market_voice)
+
+            open_tasks = await asyncio.to_thread(get_open_tasks)
+            critical = [t for t in open_tasks if t.get("priority") == "critical"]
+            if critical:
+                n = len(critical)
+                parts.append(f"You have {n} critical task{'s' if n > 1 else ''} pending, sir.")
+
+            speech = " ".join(parts)
+            await ws.send_json({"type": "status", "state": "thinking"})
+            await speak_chunked(ws, speech)
+            await ws.send_json({"type": "status", "state": "idle"})
     except Exception as e:
         print(f"[WS] Briefing error: {e}")
 
@@ -1351,10 +1517,10 @@ async def websocket_voice(websocket: WebSocket):
     session.language = GROQ_STT_LANGUAGE
     print("[WS] Client connected")
 
-    # Send briefing greeting if more than 60 seconds since last connection
+    # Always send briefing card; only speak greeting if >60s since last connection
     now = time.time()
-    if now - _last_connection_time > 60:
-        _fire_and_forget(_send_briefing(websocket))
+    speak_greeting = now - _last_connection_time > 60
+    _fire_and_forget(_send_briefing(websocket, speak=speak_greeting))
     _last_connection_time = now
 
     try:
@@ -1371,7 +1537,9 @@ async def websocket_voice(websocket: WebSocket):
                 b64 = data.get("data", "")
                 if b64:
                     audio_bytes = base64.b64decode(b64)
-                    text = await transcribe_audio(audio_bytes, language=session.language)
+                    fmt = data.get("format", "webm")  # "wav", "webm", "mp4"
+                    ct = f"audio/{fmt}"
+                    text = await transcribe_audio(audio_bytes, language=session.language, content_type=ct)
                     if text:
                         await _handle_message(websocket, session, text)
 
@@ -1797,7 +1965,8 @@ if __name__ == "__main__":
 
     ssl_keyfile = None
     ssl_certfile = None
-    if args.ssl or ((_SERVER_DIR / "cert.pem").exists() and (_SERVER_DIR / "key.pem").exists()):
+    no_ssl = os.getenv("JARVIS_NO_SSL", "").lower() in ("1", "true", "yes")
+    if not no_ssl and (args.ssl or ((_SERVER_DIR / "cert.pem").exists() and (_SERVER_DIR / "key.pem").exists())):
         ssl_keyfile = str(_SERVER_DIR / "key.pem")
         ssl_certfile = str(_SERVER_DIR / "cert.pem")
 
