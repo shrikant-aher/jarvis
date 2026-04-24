@@ -118,7 +118,7 @@ def _sanitize_fts_query(query: str) -> str:
     """Remove FTS operators and apostrophes, keep words >2 chars, max 5 words joined with OR."""
     query = query.replace("'", "").replace('"', "")
     for op in ["AND", "OR", "NOT", "NEAR"]:
-        query = re.sub(rf'\b{op}\b', '', query)
+        query = re.sub(rf'\b{op}\b', '', query, flags=re.IGNORECASE)
     words = [w for w in query.split() if len(w) > 2][:5]
     return " OR ".join(words) if words else ""
 
@@ -399,7 +399,8 @@ async def extract_memories(user_text: str, jarvis_response: str, anthropic_clien
         return []
     context = f"User: {user_text}\nJARVIS: {jarvis_response}"
     try:
-        msg = anthropic_client.messages.create(
+        msg = await asyncio.to_thread(
+            anthropic_client.messages.create,
             model="claude-haiku-4-5-20251001",
             max_tokens=200,
             system=(
@@ -415,15 +416,20 @@ async def extract_memories(user_text: str, jarvis_response: str, anthropic_clien
         facts = json.loads(raw)
         stored = []
         for f in facts:
-            if isinstance(f, dict) and "content" in f:
+            if not isinstance(f, dict) or "content" not in f:
+                continue
+            try:
                 remember(
                     f["content"],
                     mem_type=f.get("type", "fact"),
                     importance=int(f.get("importance", 5)),
                 )
                 stored.append(f["content"])
+            except Exception as item_err:
+                print(f"[memory] Skipping fact {f!r}: {item_err}")
         return stored
-    except Exception:
+    except Exception as e:
+        print(f"[memory] extract_memories error: {e}")
         return []
 
 

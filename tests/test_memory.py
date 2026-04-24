@@ -8,12 +8,24 @@ os.environ.setdefault("JARVIS_DB_PATH", ":memory:")
 import memory
 
 
+@pytest.fixture(autouse=True)
+def fresh_db():
+    """Reset in-memory DB between tests for isolation."""
+    if hasattr(memory, '_memory_conn') and memory._memory_conn is not None:
+        try:
+            memory._memory_conn.close()
+        except Exception:
+            pass
+        memory._memory_conn = None
+    memory.init_db()
+    yield
+
+
 def test_init_db_creates_tables():
     memory.init_db()
     conn = memory._get_conn()
     cur = conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
     tables = {r[0] for r in cur.fetchall()}
-    conn.close()
     assert "memories" in tables
     assert "tasks" in tables
     assert "notes" in tables
