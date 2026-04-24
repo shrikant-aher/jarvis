@@ -77,7 +77,7 @@ async def get_my_prs() -> list[PR]:
     async with httpx.AsyncClient() as client:
         resp = await client.get(
             f"{_base()}/git/pullrequests",
-            params={"api-version": "7.1", "reviewerId": "me", "status": "active"},
+            params={"api-version": "7.1", "searchCriteria.status": "active"},
             headers=_auth_header(),
             timeout=10,
         )
@@ -349,6 +349,16 @@ async def work_on_item(item_id: int, codebase_dir: str) -> dict:
         except asyncio.TimeoutError:
             checkout.kill()
             print("[ADO] git checkout timed out")
+
+        push = await asyncio.create_subprocess_exec(
+            "git", "-C", folder, "push", "-u", "origin", branch,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            await asyncio.wait_for(push.communicate(), timeout=30)
+        except asyncio.TimeoutError:
+            push.kill()
+            print("[ADO] git push timed out")
 
         await update_work_item(item_id, {"System.State": "Active"})
 

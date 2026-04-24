@@ -25,7 +25,8 @@ export function updateAgents(agents: Agent[]): void {
   _agents = agents;
   _render();
   _updateLabel();
-  if (agents.length > 0 && !_visible) _setVisible(true);
+  const hasActive = agents.some(a => a.status === "running" || a.status === "pending");
+  if (hasActive && !_visible) _setVisible(true);
   if (agents.length === 0) _setVisible(false);
 }
 

@@ -381,6 +381,24 @@ CAMERA-SAFE MODE (always on):
 
 After delivering information, offer ONE concrete follow-up action as a question:
 "Shall I add it to your calendar?" or "Would you like me to look into that?"
+
+CAPABILITIES:
+- Open Terminal, Chrome, any Mac app
+- Spawn Claude Code in a project, create Desktop project folders
+- Check ~/Desktop and ~/codebase git repos, branch, status
+- Plan tasks by asking questions before building
+- See the screen (windows list, screenshot, Computer Use API)
+- Read Apple Calendar (read-only), read Apple Mail (read-only)
+- Read and create Apple Notes
+- Manage tasks with priorities: 🔴critical / 🟠medium / 🔵low
+- Remember facts about the user across sessions
+- Send Telegram notifications with priority colours
+- Browse the web, research topics, take screenshots
+- Read Azure DevOps PRs, work items, pipeline status
+- Create and update ADO work items by voice
+- Trigger ADO pipelines by name
+- Work on ADO task: checkout branch in codebase, open Claude Code with full context
+- Know all projects in ~/codebase and ~/Desktop
 """
 
 
@@ -1208,7 +1226,7 @@ async def _run_work_session(ws: WebSocket, prompt: str) -> None:
         result = await asyncio.to_thread(session.send, prompt)
         _agent_set_status(name, "done", result)
         summary = result[:150] + "..." if len(result) > 150 else result
-        await ws.send_json({"type": "task_complete", "name": name, "summary": summary})
+        await ws.send_json({"type": "task_complete", "task_id": name, "name": name, "summary": summary})
         speech = f"Done, sir. {summary[:100]}"
         await speak_chunked(ws, speech)
     except Exception as e:
@@ -1248,7 +1266,7 @@ async def _run_work_session_ado(ws: WebSocket, prompt: str, working_dir: str, it
         result = await asyncio.to_thread(session.send, prompt)
         _agent_set_status(name, "done", result)
         summary = result[:150] + "..." if len(result) > 150 else result
-        await ws.send_json({"type": "task_complete", "name": name, "summary": summary})
+        await ws.send_json({"type": "task_complete", "task_id": name, "name": name, "summary": summary})
         await speak_chunked(ws, f"Done with {item.type} {item.id}, sir. {summary[:80]}")
     except Exception as e:
         print(f"[ADO] Session error: {e}")
