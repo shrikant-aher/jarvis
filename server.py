@@ -516,13 +516,26 @@ async def _handle_fast_action(ws: WebSocket, action: dict) -> bool:
 
 # ── Action dispatcher ──────────────────────────────────────────────────────────
 
-async def _dispatch_action(ws: WebSocket, action: dict) -> None:
+async def _dispatch_action(ws: WebSocket, action: dict, session: SessionState) -> None:
     """Dispatch a parsed [ACTION:TAG] payload after TTS delivery."""
     tag = action.get("action", "")
     payload = action.get("payload", "")
 
     try:
-        if tag == "ADD_TASK":
+        if tag == "BUILD":
+            from planner import TaskPlanner
+            planner = TaskPlanner()
+            first_q = planner.start_planning(payload)
+            session.planner = planner
+            if first_q:
+                await speak_chunked(ws, first_q)
+            else:
+                # Bypass phrase in original request — go directly
+                session.planner = None
+                prompt = planner.build_prompt()
+                _fire_and_forget(_run_work_session(ws, prompt))
+
+        elif tag == "ADD_TASK":
             parts = [p.strip() for p in payload.split("|||")]
             priority = parts[0] if parts else "medium"
             title = parts[1] if len(parts) > 1 else payload
@@ -931,11 +944,42 @@ class SessionState:
     last_response: str = ""
     session_summary: str = ""
     turn_count: int = 0
+    planner: object = None  # TaskPlanner when BUILD is in progress
 
 
 # ── WebSocket handler ─────────────────────────────────────────────────────────
 
 _last_connection_time: float = 0.0
+
+# ── Work session runner ───────────────────────────────────────────────────────
+
+async def _run_work_session(ws: WebSocket, prompt: str) -> None:
+    """Spawn a WorkSession, send the prompt to Claude Code, notify via WebSocket."""
+    from work_mode import WorkSession
+    import re as _re, time as _time
+    words = _re.findall(r"[a-z0-9]+", prompt.lower())[:4]
+    name = "-".join(words) or "jarvis-project"
+    suffix = str(int(_time.time()))[-4:]
+    project_dir = str(Path.home() / "Desktop" / f"{name}-{suffix}")
+    Path(project_dir).mkdir(parents=True, exist_ok=True)
+
+    session = WorkSession()
+    session.start(project_dir, name)
+
+    await ws.send_json({"type": "status", "state": "working"})
+    await ws.send_json({"type": "task_spawned", "task_id": name, "prompt": prompt[:80]})
+    print(f"[Build] Starting {name} in {project_dir}")
+
+    try:
+        result = await asyncio.to_thread(session.send, prompt)
+        summary = result[:150] + "..." if len(result) > 150 else result
+        await ws.send_json({"type": "task_complete", "name": name, "summary": summary})
+        speech = f"Done, sir. {summary[:100]}"
+        await speak_chunked(ws, speech)
+    except Exception as e:
+        print(f"[Build] Error: {e}")
+        await speak_chunked(ws, "The build ran into a problem, sir. Check the terminal.")
+
 
 # ── WebSocket briefing ────────────────────────────────────────────────────────
 
@@ -1030,6 +1074,22 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
     text = apply_stt_corrections(text)
     print(f"[WS] User: {text}")
 
+    # Active planner: route directly to planner — skip fast-path and LLM
+    if session.planner is not None and not session.planner.is_done():
+        await websocket.send_json({"type": "status", "state": "thinking"})
+        try:
+            next_q = session.planner.process_answer(text)
+            if next_q:
+                await speak_chunked(websocket, next_q)
+            else:
+                # All questions answered — launch work session
+                prompt = session.planner.build_prompt()
+                session.planner = None
+                _fire_and_forget(_run_work_session(websocket, prompt))
+        finally:
+            await websocket.send_json({"type": "status", "state": "idle"})
+        return
+
     # Signal thinking
     await websocket.send_json({"type": "status", "state": "thinking"})
 
@@ -1064,7 +1124,7 @@ async def _handle_message(websocket: WebSocket, session: SessionState, text: str
 
         # Dispatch action after speech (fire-and-forget)
         if action:
-            _fire_and_forget(_dispatch_action(websocket, action))
+            _fire_and_forget(_dispatch_action(websocket, action, session))
 
         # Update session state
         session.history.append({"role": "user", "content": text})
