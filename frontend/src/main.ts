@@ -16,7 +16,8 @@ const btnRestart  = document.getElementById("btn-restart") as HTMLButtonElement;
 const btnFixSelf  = document.getElementById("btn-fix-self") as HTMLButtonElement;
 
 const orb         = createOrb(canvas);
-const socket      = createSocket("ws://localhost:8340/ws/voice");
+const _wsProto    = window.location.protocol === "https:" ? "wss:" : "ws:";
+const socket      = createSocket(`${_wsProto}//${window.location.host}/ws/voice`);
 const audioPlayer = createAudioPlayer();
 const voiceInput  = createVoiceInput();
 

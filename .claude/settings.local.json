@@ -9,7 +9,8 @@
       "Bash(python3 *)",
       "Bash(.venv/bin/pip install *)",
       "Bash(.venv/bin/python -m pytest tests/test_memory.py -v)",
-      "Bash(/Users/shrikant.aher/jarvis/.venv/bin/python *)"
+      "Bash(/Users/shrikant.aher/jarvis/.venv/bin/python *)",
+      "Bash(git -C /Users/shrikant.aher/jarvis log --oneline -8)"
     ]
   }
 }
