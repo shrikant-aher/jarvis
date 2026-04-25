@@ -132,3 +132,107 @@ def launch_jarvis() -> None:
     if not is_server_running():
         start_server()
     open_app()
+
+
+# ── Groq transcription ────────────────────────────────────────────────────────
+
+groq_client: Groq | None = (
+    Groq(api_key=os.environ["GROQ_API_KEY"])
+    if os.getenv("GROQ_API_KEY")
+    else None
+)
+
+
+def transcribe(pcm: np.ndarray) -> str:
+    if not groq_client:
+        logging.warning("No GROQ_API_KEY — treating clap pair as wake phrase match")
+        return "wake up jarvis"
+    wav_bytes = pcm_to_wav(pcm, SAMPLE_RATE)
+    return groq_client.audio.transcriptions.create(
+        file=("audio.wav", wav_bytes),
+        model="whisper-large-v3-turbo",
+        language="en",
+        response_format="text",
+    )
+
+
+# ── Logging setup ─────────────────────────────────────────────────────────────
+
+def setup_logging() -> None:
+    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [wake] %(levelname)s %(message)s",
+        handlers=[
+            logging.FileHandler(LOG_PATH),
+            logging.StreamHandler(sys.stdout),
+        ],
+    )
+
+
+# ── Main listen loop ──────────────────────────────────────────────────────────
+
+def listen() -> None:
+    detector = ClapDetector()
+    recording = False
+    recorded_chunks: list[np.ndarray] = []
+    record_start = 0.0
+
+    def _check_phrase(audio: np.ndarray) -> None:
+        try:
+            transcript = transcribe(audio)
+            logging.info(f"Transcript: {transcript!r}")
+            if phrase_matches(transcript):
+                logging.info("Wake phrase matched — launching JARVIS")
+                launch_jarvis()
+            else:
+                logging.info("Phrase not matched — back to listening")
+                detector.reset_debounce()
+        except Exception as exc:
+            logging.error(f"Phrase check failed: {exc}")
+            detector.reset_debounce()
+
+    def _callback(indata: np.ndarray, frames: int, time_info, status) -> None:
+        nonlocal recording, recorded_chunks, record_start
+
+        now = time.monotonic()
+        samples = indata[:, 0].copy()
+
+        if recording:
+            recorded_chunks.append(samples)
+            if now - record_start >= RECORD_SECONDS:
+                recording = False
+                audio = np.concatenate(recorded_chunks)
+                recorded_chunks = []
+                threading.Thread(target=_check_phrase, args=(audio,), daemon=True).start()
+            return
+
+        rms = float(np.sqrt(np.mean(samples ** 2)))
+        if detector.process_chunk(rms=rms, now=now):
+            logging.info(f"Clap pair detected (RMS={rms:.3f}) — recording phrase...")
+            recording = True
+            record_start = now
+            recorded_chunks = []
+
+    logging.info(f"Wake listener active (threshold={CLAP_THRESHOLD}, rate={SAMPLE_RATE})")
+    with sd.InputStream(
+        samplerate=SAMPLE_RATE,
+        channels=1,
+        dtype="float32",
+        blocksize=CHUNK_SIZE,
+        callback=_callback,
+    ):
+        while True:
+            time.sleep(0.1)
+
+
+# ── Entry point ───────────────────────────────────────────────────────────────
+
+if __name__ == "__main__":
+    setup_logging()
+    while True:
+        try:
+            listen()
+        except Exception as exc:
+            logging.error(f"Listener crashed: {exc} — restarting in 30 s")
+            time.sleep(30)

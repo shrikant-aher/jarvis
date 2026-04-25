@@ -128,3 +128,22 @@ def test_open_app_falls_back_to_browser():
         wake_listener.open_app()
         calls = [str(c) for c in mock_run.call_args_list]
         assert any("localhost:5173" in c for c in calls)
+
+
+def test_transcribe_no_api_key(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    wake_listener.groq_client = None
+    samples = np.zeros(16_000, dtype=np.float32)
+    result = wake_listener.transcribe(samples)
+    assert "wake" in result.lower()
+    assert "jarvis" in result.lower()
+
+
+def test_transcribe_groq_called():
+    mock_groq = MagicMock()
+    mock_groq.audio.transcriptions.create.return_value = "wake up jarvis"
+    wake_listener.groq_client = mock_groq
+    samples = np.zeros(16_000, dtype=np.float32)
+    result = wake_listener.transcribe(samples)
+    assert result == "wake up jarvis"
+    mock_groq.audio.transcriptions.create.assert_called_once()
