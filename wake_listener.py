@@ -92,3 +92,43 @@ def pcm_to_wav(pcm: np.ndarray, sample_rate: int) -> bytes:
         wf.setframerate(sample_rate)
         wf.writeframes((np.clip(pcm, -1.0, 1.0) * 32_767).astype(np.int16).tobytes())
     return buf.getvalue()
+
+
+# ── Launch sequence ───────────────────────────────────────────────────────────
+
+def is_server_running() -> bool:
+    try:
+        r = httpx.get(f"{SERVER_URL}/api/health", timeout=2.0, verify=False)
+        return r.status_code == 200
+    except Exception:
+        return False
+
+
+def start_server() -> None:
+    logging.info("Starting JARVIS server...")
+    subprocess.Popen(
+        [sys.executable, "server.py"],
+        cwd=str(JARVIS_DIR),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    for _ in range(8):
+        time.sleep(1)
+        if is_server_running():
+            logging.info("Server is up")
+            return
+    logging.warning("Server did not come up within 8 s")
+
+
+def open_app() -> None:
+    result = subprocess.run(["open", "-a", "JARVIS"], capture_output=True)
+    if result.returncode != 0:
+        logging.info("Tauri app not found — opening browser")
+        subprocess.run(["open", "http://localhost:5173"])
+
+
+def launch_jarvis() -> None:
+    logging.info("Launching JARVIS...")
+    if not is_server_running():
+        start_server()
+    open_app()

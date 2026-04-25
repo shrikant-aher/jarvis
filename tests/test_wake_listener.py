@@ -88,3 +88,43 @@ def test_pcm_to_wav_valid_format():
         assert wf.getsampwidth() == 2
         assert wf.getframerate() == 16_000
         assert wf.getnframes() == 16_000
+
+
+from unittest.mock import patch, MagicMock
+
+
+def test_is_server_running_true():
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    with patch("wake_listener.httpx.get", return_value=mock_response):
+        assert wake_listener.is_server_running() is True
+
+
+def test_is_server_running_false_on_exception():
+    with patch("wake_listener.httpx.get", side_effect=Exception("refused")):
+        assert wake_listener.is_server_running() is False
+
+
+def test_launch_jarvis_server_already_running():
+    with patch("wake_listener.is_server_running", return_value=True), \
+         patch("wake_listener.open_app") as mock_open:
+        wake_listener.launch_jarvis()
+        mock_open.assert_called_once()
+
+
+def test_launch_jarvis_server_not_running():
+    with patch("wake_listener.is_server_running", side_effect=[False, True]), \
+         patch("wake_listener.subprocess.Popen") as mock_popen, \
+         patch("wake_listener.open_app") as mock_open, \
+         patch("wake_listener.time.sleep"):
+        wake_listener.launch_jarvis()
+        mock_popen.assert_called_once()
+        mock_open.assert_called_once()
+
+
+def test_open_app_falls_back_to_browser():
+    failed = MagicMock(returncode=1)
+    with patch("wake_listener.subprocess.run", return_value=failed) as mock_run:
+        wake_listener.open_app()
+        calls = [str(c) for c in mock_run.call_args_list]
+        assert any("localhost:5173" in c for c in calls)
