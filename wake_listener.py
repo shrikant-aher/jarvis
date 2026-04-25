@@ -1,0 +1,75 @@
+"""JARVIS Wake Listener — double clap + Groq Whisper phrase → launch JARVIS."""
+from __future__ import annotations
+
+import io
+import logging
+import os
+import subprocess
+import sys
+import threading
+import time
+import wave
+from pathlib import Path
+
+import httpx
+import numpy as np
+import sounddevice as sd
+from dotenv import load_dotenv
+from groq import Groq
+
+# ── Config ────────────────────────────────────────────────────────────────────
+
+JARVIS_DIR = Path(__file__).parent
+load_dotenv(JARVIS_DIR / ".env")
+
+SAMPLE_RATE = 16_000
+CHUNK_SIZE = 512
+CLAP_THRESHOLD = float(os.getenv("JARVIS_CLAP_THRESHOLD", "0.30"))
+CLAP_WINDOW = 1.5       # seconds between two claps
+RECORD_SECONDS = 3      # audio captured after clap pair
+DEBOUNCE_SECONDS = 2.0  # ignore claps right after a trigger
+SERVER_URL = "https://localhost:8340"
+LOG_PATH = JARVIS_DIR / "data" / "wake_listener.log"
+
+
+# ── Clap Detector ─────────────────────────────────────────────────────────────
+
+class ClapDetector:
+    """Stateful RMS-threshold clap pair detector."""
+
+    def __init__(
+        self,
+        threshold: float = CLAP_THRESHOLD,
+        clap_window: float = CLAP_WINDOW,
+        debounce: float = DEBOUNCE_SECONDS,
+    ) -> None:
+        self.threshold = threshold
+        self.clap_window = clap_window
+        self.debounce = debounce
+        self._last_clap: float | None = None
+        self._last_trigger: float = 0.0
+
+    def process_chunk(self, rms: float, now: float) -> bool:
+        """Return True when a valid second clap is detected."""
+        # Below threshold: not a clap
+        if rms <= self.threshold:
+            return False
+
+        # In debounce window: ignore this clap (only if we've actually triggered before)
+        if self._last_trigger > 0 and now - self._last_trigger < self.debounce:
+            return False
+
+        # We have a suprathreshold event and we're not in debounce
+        # Check if this could be the second clap
+        if self._last_clap is not None and (now - self._last_clap) < self.clap_window:
+            # Valid pair detected
+            self._last_clap = None
+            self._last_trigger = now
+            return True
+
+        # This is either the first clap or the window expired
+        self._last_clap = now
+        return False
+
+    def reset_debounce(self) -> None:
+        self._last_trigger = 0.0
