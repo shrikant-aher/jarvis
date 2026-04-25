@@ -20,6 +20,10 @@ echo "Python:    $PYTHON"
 echo "JARVIS:    $JARVIS_DIR"
 echo "Installing to $PLIST_DST"
 
+# Ensure required directories exist
+mkdir -p "$HOME/Library/LaunchAgents"
+mkdir -p "$JARVIS_DIR/data"
+
 sed \
     -e "s|__PYTHON__|$PYTHON|g" \
     -e "s|__JARVIS_DIR__|$JARVIS_DIR|g" \
