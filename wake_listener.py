@@ -90,5 +90,5 @@ def pcm_to_wav(pcm: np.ndarray, sample_rate: int) -> bytes:
         wf.setnchannels(1)
         wf.setsampwidth(2)
         wf.setframerate(sample_rate)
-        wf.writeframes((pcm * 32_767).astype(np.int16).tobytes())
+        wf.writeframes((np.clip(pcm, -1.0, 1.0) * 32_767).astype(np.int16).tobytes())
     return buf.getvalue()
