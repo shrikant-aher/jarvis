@@ -52,3 +52,39 @@ def test_late_clap_becomes_new_first_clap():
     d.process_chunk(rms=0.5, now=0.0)   # first clap
     d.process_chunk(rms=0.5, now=2.0)   # too late — window expired, becomes new first
     assert d.process_chunk(rms=0.5, now=3.0) is True  # valid pair off the "late" clap
+
+
+import io
+import wave
+import numpy as np
+
+
+def test_phrase_matches_exact():
+    assert wake_listener.phrase_matches("wake up jarvis") is True
+
+
+def test_phrase_matches_case_insensitive():
+    assert wake_listener.phrase_matches("Wake Up JARVIS please") is True
+
+
+def test_phrase_matches_partial_wake():
+    assert wake_listener.phrase_matches("jarvis") is False
+
+
+def test_phrase_matches_partial_jarvis():
+    assert wake_listener.phrase_matches("wake up") is False
+
+
+def test_phrase_matches_empty():
+    assert wake_listener.phrase_matches("") is False
+
+
+def test_pcm_to_wav_valid_format():
+    samples = np.zeros(16_000, dtype=np.float32)  # 1 second silence
+    wav_bytes = wake_listener.pcm_to_wav(samples, 16_000)
+    buf = io.BytesIO(wav_bytes)
+    with wave.open(buf, "rb") as wf:
+        assert wf.getnchannels() == 1
+        assert wf.getsampwidth() == 2
+        assert wf.getframerate() == 16_000
+        assert wf.getnframes() == 16_000

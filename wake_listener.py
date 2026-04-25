@@ -73,3 +73,22 @@ class ClapDetector:
 
     def reset_debounce(self) -> None:
         self._last_trigger = 0.0
+
+
+# ── Audio utilities ───────────────────────────────────────────────────────────
+
+def phrase_matches(transcript: str) -> bool:
+    """Return True if transcript contains both 'wake' and 'jarvis'."""
+    t = transcript.lower()
+    return "wake" in t and "jarvis" in t
+
+
+def pcm_to_wav(pcm: np.ndarray, sample_rate: int) -> bytes:
+    """Convert float32 PCM array to WAV bytes (16-bit mono, in memory)."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes((pcm * 32_767).astype(np.int16).tobytes())
+    return buf.getvalue()
