@@ -45,3 +45,10 @@ def test_reset_debounce_allows_retrigger():
     d.reset_debounce()
     d.process_chunk(rms=0.5, now=1.0)
     assert d.process_chunk(rms=0.5, now=1.8) is True
+
+
+def test_late_clap_becomes_new_first_clap():
+    d = wake_listener.ClapDetector(threshold=0.30, clap_window=1.5, debounce=2.0)
+    d.process_chunk(rms=0.5, now=0.0)   # first clap
+    d.process_chunk(rms=0.5, now=2.0)   # too late — window expired, becomes new first
+    assert d.process_chunk(rms=0.5, now=3.0) is True  # valid pair off the "late" clap
