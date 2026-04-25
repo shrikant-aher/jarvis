@@ -136,11 +136,8 @@ def launch_jarvis() -> None:
 
 # ── Groq transcription ────────────────────────────────────────────────────────
 
-groq_client: Groq | None = (
-    Groq(api_key=os.environ["GROQ_API_KEY"])
-    if os.getenv("GROQ_API_KEY")
-    else None
-)
+_groq_key = os.getenv("GROQ_API_KEY")
+groq_client: Groq | None = Groq(api_key=_groq_key) if _groq_key else None
 
 
 def transcribe(pcm: np.ndarray) -> str:
@@ -177,8 +174,10 @@ def listen() -> None:
     recording = False
     recorded_chunks: list[np.ndarray] = []
     record_start = 0.0
+    in_flight = False  # prevents double-spawn while Groq transcribes
 
     def _check_phrase(audio: np.ndarray) -> None:
+        nonlocal in_flight
         try:
             transcript = transcribe(audio)
             logging.info(f"Transcript: {transcript!r}")
@@ -191,9 +190,11 @@ def listen() -> None:
         except Exception as exc:
             logging.error(f"Phrase check failed: {exc}")
             detector.reset_debounce()
+        finally:
+            in_flight = False
 
     def _callback(indata: np.ndarray, frames: int, time_info, status) -> None:
-        nonlocal recording, recorded_chunks, record_start
+        nonlocal recording, recorded_chunks, record_start, in_flight
 
         now = time.monotonic()
         samples = indata[:, 0].copy()
@@ -204,11 +205,20 @@ def listen() -> None:
                 recording = False
                 audio = np.concatenate(recorded_chunks)
                 recorded_chunks = []
-                threading.Thread(target=_check_phrase, args=(audio,), daemon=True).start()
+                if not in_flight:
+                    in_flight = True
+                    threading.Thread(target=_check_phrase, args=(audio,), daemon=True).start()
+                else:
+                    logging.debug("Phrase check already in flight — skipping")
+                    detector.reset_debounce()
             return
 
         rms = float(np.sqrt(np.mean(samples ** 2)))
         if detector.process_chunk(rms=rms, now=now):
+            if in_flight:
+                logging.debug("Clap pair detected but phrase check in flight — ignoring")
+                detector.reset_debounce()
+                return
             logging.info(f"Clap pair detected (RMS={rms:.3f}) — recording phrase...")
             recording = True
             record_start = now
@@ -224,6 +234,12 @@ def listen() -> None:
     ):
         while True:
             time.sleep(0.1)
+            # Watchdog: reset stuck recording state
+            if recording and (time.monotonic() - record_start) > RECORD_SECONDS + 1.0:
+                logging.warning("Recording watchdog triggered — resetting state")
+                recording = False
+                recorded_chunks = []
+                detector.reset_debounce()
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
