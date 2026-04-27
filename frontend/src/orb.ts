@@ -85,6 +85,86 @@ export function createOrb(canvas: HTMLCanvasElement): Orb {
   const glowSphere = new THREE.Mesh(new THREE.SphereGeometry(7, 16, 16), glowMat);
   scene.add(glowSphere);
 
+  // ── Tick marks ────────────────────────────────────────────────────────────
+  const NUM_TICKS  = 24;
+  const TICK_OUTER = 31;
+  const tickPos: number[] = [];
+  for (let i = 0; i < NUM_TICKS; i++) {
+    const angle    = (i / NUM_TICKS) * Math.PI * 2;
+    const isMajor  = i % 6 === 0;
+    const innerR   = TICK_OUTER - (isMajor ? 4 : 2);
+    tickPos.push(
+      Math.cos(angle) * innerR,   Math.sin(angle) * innerR,   0,
+      Math.cos(angle) * TICK_OUTER, Math.sin(angle) * TICK_OUTER, 0,
+    );
+  }
+  const tickGeo = new THREE.BufferGeometry();
+  tickGeo.setAttribute("position", new THREE.Float32BufferAttribute(tickPos, 3));
+  const tickMat = new THREE.LineBasicMaterial({
+    color: 0x4ca8e8, transparent: true, opacity: 0.45,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const ticks = new THREE.LineSegments(tickGeo, tickMat);
+  scene.add(ticks);
+
+  // ── Satellite ring clusters ───────────────────────────────────────────────
+  const satMeshes: THREE.Mesh[] = [];
+  const satMats:   THREE.MeshBasicMaterial[] = [];
+
+  function addSatCluster(px: number, py: number, pz: number, r1: number, r2: number) {
+    const specs: [number, number][] = [[r1, 0.15], [r2, 0.12]];
+    return specs.map(([r, tube]) => {
+      const mat  = mkRingMat(0.22);
+      const mesh = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 8, 64), mat);
+      mesh.position.set(px, py, pz);
+      scene.add(mesh);
+      satMeshes.push(mesh);
+      satMats.push(mat);
+      return mesh;
+    });
+  }
+
+  const [sa1, sa2] = addSatCluster(-55, 30, -20, 10, 7);
+  const [sb1, sb2] = addSatCluster( 50, -28, -15,  8, 5);
+
+  // ── Radar sweep (thinking state) ──────────────────────────────────────────
+  const radarUniforms = {
+    uSweepAngle: { value: 0.0 },
+    uOpacity:    { value: 0.0 },
+  };
+  const radarMat = new THREE.ShaderMaterial({
+    uniforms: radarUniforms,
+    vertexShader: `
+      varying vec2 vPos;
+      void main() {
+        vPos = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uSweepAngle;
+      uniform float uOpacity;
+      varying vec2 vPos;
+      #define TAU 6.28318530718
+      void main() {
+        float dist = length(vPos);
+        if (dist > 28.0 || dist < 3.0) discard;
+        float angle = atan(vPos.y, vPos.x);
+        float diff  = mod(uSweepAngle - angle + TAU, TAU);
+        float sweep = 1.047;
+        if (diff > sweep) discard;
+        float fade = 1.0 - diff / sweep;
+        gl_FragColor = vec4(0.298, 0.659, 0.91, fade * 0.4 * uOpacity);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const radarMesh = new THREE.Mesh(new THREE.PlaneGeometry(62, 62), radarMat);
+  scene.add(radarMesh);
+
   // State
   let currentState: OrbState = "idle";
   let analyserNode: AnalyserNode | null = null;
