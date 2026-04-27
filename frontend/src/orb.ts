@@ -181,6 +181,79 @@ export function createOrb(canvas: HTMLCanvasElement): Orb {
   function animate() {
     animId = requestAnimationFrame(animate);
     t++;
+
+    // ── Audio analysis ──────────────────────────────────────────────────────
+    let bass = 0, mid = 0;
+    if (analyserNode) {
+      analyserNode.getByteFrequencyData(fftData);
+      for (let i = 0;  i < 8;  i++) bass += fftData[i];
+      for (let i = 8;  i < 24; i++) mid  += fftData[i];
+      bass /= 8  * 255;
+      mid  /= 16 * 255;
+    }
+
+    // ── Lerp state targets ──────────────────────────────────────────────────
+    const tgt  = STATE_TARGETS[currentState];
+    const rate = expandingUntil > performance.now() ? 0.07 : LERP_RATE;
+    curSpeedMult    += (tgt.speedMult    - curSpeedMult)    * rate;
+    curBrightness   += (tgt.brightness   - curBrightness)   * rate;
+    curRadarOpacity += (tgt.radarOpacity - curRadarOpacity) * rate;
+    curDeformAmt    += (tgt.deformAmt    - curDeformAmt)    * rate;
+
+    // ── Ring rotations ──────────────────────────────────────────────────────
+    rings[0].rotation.y += RING_SPEEDS[0] * curSpeedMult;
+    rings[1].rotation.x += RING_SPEEDS[1] * curSpeedMult;
+    rings[2].rotation.z += RING_SPEEDS[2] * curSpeedMult;
+    rings[3].rotation.x += RING_SPEEDS[3] * curSpeedMult * 0.7;
+    rings[3].rotation.y += RING_SPEEDS[3] * curSpeedMult * 0.7;
+    rings[4].rotation.y += RING_SPEEDS[4] * curSpeedMult;
+    ticks.rotation.z    += 0.002 * curSpeedMult;
+
+    // ── Satellite rotations ─────────────────────────────────────────────────
+    sa1.rotation.y +=  0.008 * curSpeedMult;
+    sa2.rotation.x -= 0.010 * curSpeedMult;
+    sb1.rotation.z +=  0.009 * curSpeedMult;
+    sb2.rotation.y -= 0.007 * curSpeedMult;
+
+    // ── Brightness ──────────────────────────────────────────────────────────
+    ringMats.forEach(m  => { m.opacity = curBrightness; });
+    satMats.forEach(m   => { m.opacity = curBrightness * 0.55; });
+    tickMat.opacity     = curBrightness * 0.5;
+
+    // ── Core glow ───────────────────────────────────────────────────────────
+    coreMat.opacity = 0.7 + mid * 0.3  + Math.sin(t * 0.05) * 0.1 * curBrightness;
+    glowMat.opacity = 0.15 + mid * 0.25 + Math.sin(t * 0.05) * 0.08;
+
+    // ── Bass → R1 scale pulse ────────────────────────────────────────────────
+    rings[0].scale.setScalar(1 + bass * 0.15);
+
+    // ── Speaking deform: rings 1–3 elliptical scale ─────────────────────────
+    if (curDeformAmt > 0.01 && analyserNode) {
+      const BINS = [0, 16, 32, 48, 64, 80, 96, 112];
+      let fftSum = 0;
+      BINS.forEach((b: number) => { fftSum += fftData[b]; });
+      const d = (fftSum / (8 * 255)) * curDeformAmt;
+      rings[1].scale.set(1 + d * 0.15, 1 - d * 0.10, 1);
+      rings[2].scale.set(1 - d * 0.12, 1 + d * 0.08, 1);
+      rings[3].scale.set(1 + d * 0.10, 1 - d * 0.07, 1);
+    } else {
+      [1, 2, 3].forEach(i => {
+        rings[i].scale.x += (1 - rings[i].scale.x) * 0.05;
+        rings[i].scale.y += (1 - rings[i].scale.y) * 0.05;
+      });
+    }
+
+    // ── Radar sweep ─────────────────────────────────────────────────────────
+    radarUniforms.uOpacity.value = curRadarOpacity;
+    if (curRadarOpacity > 0.01) {
+      radarUniforms.uSweepAngle.value += 0.02 * curSpeedMult;
+    }
+
+    // ── Camera gentle drift ──────────────────────────────────────────────────
+    camera.position.x = Math.sin(t * 0.015) * 4;
+    camera.position.y = Math.cos(t * 0.020) * 2;
+    camera.lookAt(0, 0, 0);
+
     renderer.render(scene, camera);
   }
   animate();
@@ -188,9 +261,19 @@ export function createOrb(canvas: HTMLCanvasElement): Orb {
   return {
     setState(state) { currentState = state; },
     setAnalyser(a)  { analyserNode = a; },
-    setWaking()     {},
+    setWaking() {
+      curSpeedMult    = 0.05;
+      curBrightness   = 0.05;
+      curRadarOpacity = 0;
+      curDeformAmt    = 0;
+      rings.forEach(r     => r.scale.setScalar(0.1));
+      satMeshes.forEach(r => r.scale.setScalar(0.1));
+    },
     setExpanding()  { currentState = "listening"; expandingUntil = performance.now() + 1500; },
-    surge()         {},
+    surge() {
+      rings.forEach(r     => { r.scale.multiplyScalar(1.3); });
+      satMeshes.forEach(r => { r.scale.multiplyScalar(1.2); });
+    },
     dispose()       { cancelAnimationFrame(animId); resizeObserver.disconnect(); renderer.dispose(); },
   };
 }
