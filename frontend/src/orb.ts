@@ -35,8 +35,8 @@ export function createOrb(canvas: HTMLCanvasElement): Orb {
 
   // ── Resize ────────────────────────────────────────────────────────────────
   function resize() {
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+    const w = canvas.clientWidth  || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -225,7 +225,13 @@ export function createOrb(canvas: HTMLCanvasElement): Orb {
     glowMat.opacity = 0.15 + mid * 0.25 + Math.sin(t * 0.05) * 0.08;
 
     // ── Bass → R1 scale pulse ────────────────────────────────────────────────
-    rings[0].scale.setScalar(1 + bass * 0.15);
+    if (analyserNode) {
+      rings[0].scale.setScalar(1 + bass * 0.15);
+    } else {
+      rings[0].scale.x += (1 - rings[0].scale.x) * 0.05;
+      rings[0].scale.y += (1 - rings[0].scale.y) * 0.05;
+      rings[0].scale.z += (1 - rings[0].scale.z) * 0.05;
+    }
 
     // ── Speaking deform: rings 1–3 elliptical scale ─────────────────────────
     if (curDeformAmt > 0.01 && analyserNode) {
@@ -237,9 +243,15 @@ export function createOrb(canvas: HTMLCanvasElement): Orb {
       rings[2].scale.set(1 - d * 0.12, 1 + d * 0.08, 1);
       rings[3].scale.set(1 + d * 0.10, 1 - d * 0.07, 1);
     } else {
-      [1, 2, 3].forEach(i => {
+      [1, 2, 3, 4].forEach(i => {
         rings[i].scale.x += (1 - rings[i].scale.x) * 0.05;
         rings[i].scale.y += (1 - rings[i].scale.y) * 0.05;
+        rings[i].scale.z += (1 - rings[i].scale.z) * 0.04;
+      });
+      satMeshes.forEach(r => {
+        r.scale.x += (1 - r.scale.x) * 0.04;
+        r.scale.y += (1 - r.scale.y) * 0.04;
+        r.scale.z += (1 - r.scale.z) * 0.04;
       });
     }
 

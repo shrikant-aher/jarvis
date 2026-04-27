@@ -129,6 +129,7 @@ socket.onMessage((msg) => {
     orb.setWaking();
   } else if (msg.type === "boot_start") {
     orb.setExpanding();
+    hud.setState("listening");
     showBootCard(msg.systems as string[]);
   } else if (msg.type === "boot_progress") {
     updateBootRow(
