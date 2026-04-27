@@ -1470,7 +1470,7 @@ def _build_speech(results: list, hour: int, welcome: bool = False) -> str:
         else:
             opener = "All systems ready."
 
-        parts = [opener, greeting]
+        parts = [greeting, opener]
 
     by_system = {r["system"]: r for r in results if isinstance(r, dict) and r.get("status") == "ok"}
 
