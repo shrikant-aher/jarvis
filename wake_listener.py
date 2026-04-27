@@ -127,11 +127,26 @@ def open_app() -> None:
         subprocess.run(["open", "http://localhost:5173"])
 
 
+def _post_wake_signal() -> None:
+    """POST /api/wake after a 2s delay so the frontend has time to load."""
+    time.sleep(2)
+    try:
+        headers: dict[str, str] = {}
+        wake_key = os.getenv("JARVIS_WAKE_KEY", "")
+        if wake_key:
+            headers["X-Jarvis-Wake-Key"] = wake_key
+        httpx.post(f"{SERVER_URL}/api/wake", headers=headers, timeout=3.0, verify=False)
+        logging.info("Wake signal sent to server")
+    except Exception as exc:
+        logging.warning(f"Could not send wake signal: {exc}")
+
+
 def launch_jarvis() -> None:
     logging.info("Launching JARVIS...")
     if not is_server_running():
         start_server()
     open_app()
+    threading.Thread(target=_post_wake_signal, daemon=True).start()
 
 
 # ── Groq transcription ────────────────────────────────────────────────────────

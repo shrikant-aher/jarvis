@@ -147,3 +147,22 @@ def test_transcribe_groq_called():
     result = wake_listener.transcribe(samples)
     assert result == "wake up jarvis"
     mock_groq.audio.transcriptions.create.assert_called_once()
+
+
+def test_post_wake_signal_success():
+    with patch("wake_listener.httpx.post") as mock_post, \
+         patch("wake_listener.time.sleep"):
+        mock_post.return_value = MagicMock(status_code=200)
+        wake_listener._post_wake_signal()
+        mock_post.assert_called_once()
+        call_url = mock_post.call_args[0][0]
+        assert "/api/wake" in call_url
+
+
+def test_post_wake_signal_failure_is_logged(caplog):
+    import logging
+    with patch("wake_listener.httpx.post", side_effect=Exception("refused")), \
+         patch("wake_listener.time.sleep"):
+        with caplog.at_level(logging.WARNING, logger="root"):
+            wake_listener._post_wake_signal()
+        assert any("wake signal" in r.message.lower() for r in caplog.records)
