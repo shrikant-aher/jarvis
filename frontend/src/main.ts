@@ -1,4 +1,5 @@
 import { createOrb, type OrbState } from "./orb";
+import { playBootSound } from "./sound";
 import { createSocket } from "./ws";
 import { createVoiceInput, createAudioPlayer } from "./voice";
 import { openSettings, checkFirstTimeSetup } from "./settings";
@@ -120,7 +121,11 @@ socket.onMessage((msg) => {
     updateAgents(msg.agents as Agent[]);
   } else if (msg.type === "open_webview") {
     openWebView(msg.url as string).catch(() => {});
+  } else if (msg.type === "boot_welcome") {
+    playBootSound();
+    orb.setWaking();
   } else if (msg.type === "boot_start") {
+    orb.setExpanding();
     showBootCard(msg.systems as string[]);
   } else if (msg.type === "boot_progress") {
     updateBootRow(
@@ -128,6 +133,9 @@ socket.onMessage((msg) => {
       msg.status as "ok" | "error",
       msg.detail as string,
     );
+    if ((msg.status as string) === "ok") {
+      orb.surge();
+    }
   } else if (msg.type === "briefing_card") {
     showBriefingCard(msg as any);
   } else if (msg.type === "action_queued") {
