@@ -1552,6 +1552,7 @@ async def websocket_voice(websocket: WebSocket):
     welcome = False
     if _wake_pending and (now - _wake_pending_ts) < 15:
         _wake_pending = False
+        _wake_pending_ts = 0.0
         welcome = True
         speak_greeting = True
     _fire_and_forget(_send_briefing(websocket, speak=speak_greeting, welcome=welcome))
@@ -1975,8 +1976,6 @@ async def api_wake(request: Request):
     live = list(_active_websockets)
     for ws in live:
         _fire_and_forget(_send_briefing(ws, welcome=True))
-    if live:
-        _wake_pending = False  # consumed by active connections
     return {"status": "ok", "clients": len(live)}
 
 

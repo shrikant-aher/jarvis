@@ -58,5 +58,5 @@ def test_api_wake_sets_pending_flag(monkeypatch):
     resp = client.post("/api/wake")
     assert resp.status_code == 200
     # When no active websockets, flag should be set
-    if not server._active_websockets:
-        assert server._wake_pending is True
+    assert len(server._active_websockets) == 0, "Expected no active WS in test context"
+    assert server._wake_pending is True
