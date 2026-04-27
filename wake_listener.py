@@ -157,13 +157,12 @@ def transcribe(pcm: np.ndarray) -> str:
 
 def setup_logging() -> None:
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    # FileHandler only — launchd already redirects stdout to the same log file,
+    # so a StreamHandler would duplicate every line.
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [wake] %(levelname)s %(message)s",
-        handlers=[
-            logging.FileHandler(LOG_PATH),
-            logging.StreamHandler(sys.stdout),
-        ],
+        handlers=[logging.FileHandler(LOG_PATH)],
     )
 
 

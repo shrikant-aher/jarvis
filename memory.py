@@ -413,6 +413,18 @@ async def extract_memories(user_text: str, jarvis_response: str, anthropic_clien
             messages=[{"role": "user", "content": context}],
         )
         raw = msg.content[0].text.strip()
+        # Strip markdown fences if present
+        if "```" in raw:
+            raw = raw.split("```")[1]
+            if raw.startswith("json"):
+                raw = raw[4:]
+            raw = raw.strip()
+        # Find JSON array bounds in case Haiku wraps it in prose
+        start = raw.find("[")
+        end = raw.rfind("]")
+        if start == -1 or end == -1:
+            return []
+        raw = raw[start:end + 1]
         facts = json.loads(raw)
         stored = []
         for f in facts:

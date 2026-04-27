@@ -1,0 +1,164 @@
+<style>
+  .sim {
+    background: #050508;
+    border-radius: 12px;
+    border: 1px solid rgba(14,165,233,0.15);
+    font-family: -apple-system, sans-serif;
+    position: relative;
+    overflow: hidden;
+    height: 320px;
+  }
+  /* Simulated orb */
+  .sim-orb {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -58%);
+    width: 90px; height: 90px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(14,165,233,0.35) 0%, rgba(14,165,233,0.08) 55%, transparent 100%);
+  }
+  /* Simulated controls top-right */
+  .sim-controls {
+    position: absolute; top: 10px; right: 10px;
+    display: flex; gap: 5px;
+  }
+  .sim-btn {
+    width: 26px; height: 26px; border-radius: 6px;
+    background: rgba(14,165,233,0.05);
+    border: 1px solid rgba(14,165,233,0.15);
+  }
+  /* Simulated status */
+  .sim-status {
+    position: absolute; bottom: 48px; left: 50%;
+    transform: translateX(-50%);
+    font-size: 9px; letter-spacing: 2px; text-transform: uppercase;
+    color: rgba(14,165,233,0.35);
+  }
+  .sim-label {
+    position: absolute; bottom: 30px; left: 50%;
+    transform: translateX(-50%);
+    font-size: 8px; letter-spacing: 4px; text-transform: uppercase;
+    color: rgba(14,165,233,0.15);
+  }
+
+  /* ── Briefing strip approaches ── */
+  .brief-strip {
+    position: absolute; left: 0; right: 0;
+    background: rgba(5,5,8,0.95);
+    border-top: 1px solid rgba(14,165,233,0.15);
+    backdrop-filter: blur(12px);
+    padding: 7px 12px;
+    display: flex; align-items: center; gap: 10px;
+    font-size: 10px;
+  }
+  .tick { color: rgba(14,165,233,0.5); white-space: nowrap; }
+  .tick.up { color: rgba(34,197,94,0.8); }
+  .tick.dn { color: rgba(239,68,68,0.75); }
+  .news-scroll { flex: 1; color: rgba(255,255,255,0.4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; }
+  .dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: rgba(14,165,233,0.8); margin-right: 4px; vertical-align: middle; }
+  .dismiss-x { color: rgba(14,165,233,0.3); font-size: 11px; cursor: pointer; flex-shrink: 0; }
+
+  .sim-note {
+    position: absolute; top: 8px; left: 10px;
+    font-size: 9px; letter-spacing: 1px; text-transform: uppercase;
+    color: rgba(14,165,233,0.3);
+  }
+</style>
+
+<h2>Option A — revised (no overlap)</h2>
+<p class="subtitle">The briefing strip sits at a fixed position so it never touches the controls or JARVIS label. Pick the position that works best.</p>
+
+<div class="cards">
+
+  <!-- A1: just above status text -->
+  <div class="card" data-choice="a1" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#050508;padding:0;border-radius:8px;overflow:hidden;">
+      <div class="sim">
+        <div class="sim-note">A1</div>
+        <div class="sim-orb"></div>
+        <div class="sim-controls">
+          <div class="sim-btn"></div>
+          <div class="sim-btn"></div>
+          <div class="sim-btn"></div>
+        </div>
+        <!-- Briefing strip: sits just above status/label area, leaves 56px at bottom untouched -->
+        <div class="brief-strip" style="bottom: 56px;">
+          <span class="tick">☀️ 28°C</span>
+          <span class="tick up">Nifty ▲0.4%</span>
+          <span class="tick dn">S&P ▼0.2%</span>
+          <span class="tick up">BTC ▲1.8%</span>
+          <span class="news-scroll"><span class="dot"></span>GPT-5 launches with real-time voice and vision</span>
+          <span class="dismiss-x">✕</span>
+        </div>
+        <div class="sim-status">listening</div>
+        <div class="sim-label">JARVIS</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A1 — Above status text</h3>
+      <p>Strip sits at bottom 56px — clear of JARVIS label and status text below it. Controls at top-right untouched.</p>
+    </div>
+  </div>
+
+  <!-- A2: replaces/slides over status+label, panel is at very bottom -->
+  <div class="card" data-choice="a2" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#050508;padding:0;border-radius:8px;overflow:hidden;">
+      <div class="sim">
+        <div class="sim-note">A2</div>
+        <div class="sim-orb"></div>
+        <div class="sim-controls">
+          <div class="sim-btn"></div>
+          <div class="sim-btn"></div>
+          <div class="sim-btn"></div>
+        </div>
+        <!-- Briefing strip: at very bottom, replaces label/status while visible (they hide) -->
+        <div class="brief-strip" style="bottom: 0;">
+          <span class="tick">☀️ 28°C</span>
+          <span class="tick up">Nifty ▲0.4%</span>
+          <span class="tick dn">S&P ▼0.2%</span>
+          <span class="tick up">BTC ▲1.8%</span>
+          <span class="news-scroll"><span class="dot"></span>GPT-5 launches with real-time voice and vision</span>
+          <span class="dismiss-x">✕</span>
+        </div>
+        <!-- label/status hidden while briefing shows -->
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A2 — Replaces label at bottom</h3>
+      <p>Strip slides to bottom edge. JARVIS label and status text hide while briefing is visible, reappear when dismissed.</p>
+    </div>
+  </div>
+
+  <!-- A3: right side vertical strip -->
+  <div class="card" data-choice="a3" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#050508;padding:0;border-radius:8px;overflow:hidden;">
+      <div class="sim">
+        <div class="sim-note">A3</div>
+        <div class="sim-orb"></div>
+        <div class="sim-controls">
+          <div class="sim-btn"></div>
+          <div class="sim-btn"></div>
+          <div class="sim-btn"></div>
+        </div>
+        <!-- Right side panel: slides in from right, narrow column -->
+        <div style="position:absolute;right:0;top:48px;bottom:0;width:130px;background:rgba(5,5,8,0.95);border-left:1px solid rgba(14,165,233,0.13);backdrop-filter:blur(12px);padding:10px 8px;display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:8px;letter-spacing:2px;text-transform:uppercase;color:rgba(14,165,233,0.35);">Morning</div>
+          <div style="font-size:9px;color:rgba(255,255,255,0.5);">☀️ Mumbai 28°C</div>
+          <div style="border-top:1px solid rgba(14,165,233,0.07);padding-top:6px;">
+            <div style="font-size:9px;color:rgba(34,197,94,0.8);">Nifty  ▲ 0.4%</div>
+            <div style="font-size:9px;color:rgba(239,68,68,0.75);margin-top:3px;">S&P   ▼ 0.2%</div>
+            <div style="font-size:9px;color:rgba(34,197,94,0.8);margin-top:3px;">BTC   ▲ 1.8%</div>
+          </div>
+          <div style="border-top:1px solid rgba(14,165,233,0.07);padding-top:6px;font-size:9px;color:rgba(255,255,255,0.35);line-height:1.5;">
+            <span class="dot"></span>GPT-5 real-time voice
+          </div>
+        </div>
+        <div class="sim-status">listening</div>
+        <div class="sim-label">JARVIS</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A3 — Right side panel</h3>
+      <p>Slides in from right (below controls). Orb stays fully centred, no bottom overlap at all. Dismisses on voice or ✕.</p>
+    </div>
+  </div>
+
+</div>

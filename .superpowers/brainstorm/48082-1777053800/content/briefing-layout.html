@@ -1,0 +1,139 @@
+<style>
+  .jarvis-preview {
+    background: #050508;
+    border-radius: 12px;
+    border: 1px solid rgba(14,165,233,0.2);
+    padding: 16px;
+    font-family: -apple-system, sans-serif;
+    color: rgba(14,165,233,0.8);
+    position: relative;
+    overflow: hidden;
+    min-height: 180px;
+  }
+  .orb-hint {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 80px; height: 80px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(14,165,233,0.3) 0%, rgba(14,165,233,0.05) 60%, transparent 100%);
+    opacity: 0.5;
+  }
+  .brief-card {
+    background: rgba(5,5,8,0.96);
+    border: 1px solid rgba(14,165,233,0.18);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 12px;
+    backdrop-filter: blur(12px);
+  }
+  .brief-row { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
+  .brief-label { font-size: 9px; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(14,165,233,0.4); margin-bottom: 3px; }
+  .brief-val { font-size: 13px; color: rgba(255,255,255,0.85); }
+  .brief-val.up { color: rgba(34,197,94,0.9); }
+  .brief-val.dn { color: rgba(239,68,68,0.8); }
+  .ticker { background: rgba(14,165,233,0.06); border-radius: 6px; padding: 5px 8px; text-align: center; flex: 1; }
+  .news-line { border-top: 1px solid rgba(14,165,233,0.07); padding-top: 6px; margin-top: 6px; font-size: 11px; color: rgba(255,255,255,0.5); line-height: 1.4; }
+  .dot-pulse { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: rgba(14,165,233,0.9); margin-right: 5px; vertical-align: middle; }
+</style>
+
+<h2>Morning briefing panel — pick a layout</h2>
+<p class="subtitle">When you say "Wake up JARVIS", a panel appears in the app with weather, markets, and AI news. Which layout feels right?</p>
+
+<div class="cards">
+
+  <!-- Option A: Bottom slide-up card -->
+  <div class="card" data-choice="a" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#050508;padding:12px;border-radius:8px;">
+      <div style="position:relative;height:160px;">
+        <div class="orb-hint"></div>
+        <!-- Bottom slide-up panel -->
+        <div style="position:absolute;bottom:0;left:0;right:0;">
+          <div class="brief-card">
+            <div style="display:flex;gap:8px;margin-bottom:8px;">
+              <div class="ticker">
+                <div class="brief-label">Nifty 50</div>
+                <div class="brief-val up">▲ 0.4%</div>
+              </div>
+              <div class="ticker">
+                <div class="brief-label">S&amp;P 500</div>
+                <div class="brief-val dn">▼ 0.2%</div>
+              </div>
+              <div class="ticker">
+                <div class="brief-label">BTC</div>
+                <div class="brief-val up">▲ 1.8%</div>
+              </div>
+              <div class="ticker">
+                <div class="brief-label">Mumbai</div>
+                <div class="brief-val" style="color:rgba(255,255,255,0.7)">28°C ☀️</div>
+              </div>
+            </div>
+            <div class="news-line"><span class="dot-pulse"></span>OpenAI releases GPT-5 with real-time voice and vision</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A — Bottom strip</h3>
+      <p>Slides up from bottom (like dashboard panel). Tickers in a row, one AI headline below. Compact, always visible while orb runs.</p>
+    </div>
+  </div>
+
+  <!-- Option B: Center overlay card -->
+  <div class="card" data-choice="b" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#050508;padding:12px;border-radius:8px;">
+      <div style="position:relative;height:160px;">
+        <div class="orb-hint"></div>
+        <!-- Center overlay -->
+        <div style="position:absolute;inset:8px;">
+          <div class="brief-card" style="height:100%;box-sizing:border-box;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span style="font-size:10px;letter-spacing:2px;color:rgba(14,165,233,0.5)">GOOD MORNING</span>
+              <span style="font-size:10px;color:rgba(255,255,255,0.3)">Thu 24 Apr · 09:15</span>
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:8px;">
+              <div class="ticker"><div class="brief-label">Weather</div><div class="brief-val" style="color:rgba(255,255,255,0.7);font-size:11px">Mumbai 28°C ☀️</div></div>
+              <div class="ticker"><div class="brief-label">Nifty</div><div class="brief-val up" style="font-size:11px">▲ 0.4%</div></div>
+              <div class="ticker"><div class="brief-label">S&amp;P</div><div class="brief-val dn" style="font-size:11px">▼ 0.2%</div></div>
+            </div>
+            <div class="news-line"><span class="dot-pulse"></span>OpenAI releases GPT-5 with real-time voice</div>
+            <div class="news-line" style="margin-top:3px;"><span class="dot-pulse"></span>Google DeepMind: AlphaFold 3 goes open source</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B — Center overlay</h3>
+      <p>Full-panel glass card over the orb. Shows date/time, weather, markets, 2 AI headlines. Auto-dismisses in 15s or on voice command.</p>
+    </div>
+  </div>
+
+  <!-- Option C: Top HUD strip -->
+  <div class="card" data-choice="c" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#050508;padding:12px;border-radius:8px;">
+      <div style="position:relative;height:160px;">
+        <div class="orb-hint"></div>
+        <!-- Top HUD -->
+        <div style="position:absolute;top:0;left:0;right:0;">
+          <div class="brief-card" style="padding:7px 10px;">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span style="font-size:10px;color:rgba(255,255,255,0.3)">09:15</span>
+              <span style="font-size:10px;color:rgba(255,255,255,0.5)">☀️ 28°C</span>
+              <span style="font-size:10px;color:rgba(34,197,94,0.8)">Nifty ▲0.4%</span>
+              <span style="font-size:10px;color:rgba(239,68,68,0.7)">S&amp;P ▼0.2%</span>
+              <span style="font-size:10px;color:rgba(34,197,94,0.8)">BTC ▲1.8%</span>
+              <span style="font-size:10px;color:rgba(14,165,233,0.5);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">● GPT-5 launches with real-time voice and vision</span>
+            </div>
+          </div>
+        </div>
+        <div style="position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font-size:9px;letter-spacing:3px;color:rgba(14,165,233,0.2)">JARVIS</div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>C — Top HUD bar</h3>
+      <p>Slim always-on ticker bar at top. Shows time, weather, market tickers, scrolling AI headline. Persistent — orb stays fully visible.</p>
+    </div>
+  </div>
+
+</div>

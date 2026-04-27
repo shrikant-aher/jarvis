@@ -51,15 +51,20 @@ export interface VoiceInput {
 }
 
 export function createVoiceInput(): VoiceInput {
-  const SpeechRecognitionCtor =
-    (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognition })
-      .webkitSpeechRecognition ??
-    (window as unknown as { SpeechRecognition?: new () => SpeechRecognition })
-      .SpeechRecognition;
+  // In Tauri, webkitSpeechRecognition exists in WKWebView but always fails
+  // with "not-allowed" — force MediaRecorder + VAD + Groq Whisper instead
+  const isTauri = "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
 
-  // Web Speech API available (Chrome/browser) — use it
-  if (SpeechRecognitionCtor) {
-    return _createWebSpeechInput(SpeechRecognitionCtor);
+  if (!isTauri) {
+    const SpeechRecognitionCtor =
+      (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognition })
+        .webkitSpeechRecognition ??
+      (window as unknown as { SpeechRecognition?: new () => SpeechRecognition })
+        .SpeechRecognition;
+
+    if (SpeechRecognitionCtor) {
+      return _createWebSpeechInput(SpeechRecognitionCtor);
+    }
   }
 
   // Tauri / non-Chrome: MediaRecorder + VAD + Groq Whisper
@@ -151,19 +156,41 @@ function _createMediaRecorderInput(): VoiceInput {
     return Math.sqrt(sum / buf.length);
   }
 
+  // Pick best supported MIME type — WKWebView (Tauri) only supports mp4, not webm
+  function pickMimeType(): string {
+    const candidates = [
+      "audio/webm;codecs=opus",
+      "audio/webm",
+      "audio/mp4;codecs=mp4a.40.2",
+      "audio/mp4",
+      "audio/ogg;codecs=opus",
+    ];
+    for (const t of candidates) {
+      if (MediaRecorder.isTypeSupported(t)) return t;
+    }
+    return "";
+  }
+
   function startRec() {
     if (!stream || isRecording) return;
     isRecording = true;
     recordStart = Date.now();
     audioChunks = [];
-    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-      ? "audio/webm;codecs=opus"
-      : "audio/webm";
-    mediaRecorder = new MediaRecorder(stream, { mimeType });
+    const mimeType = pickMimeType();
+    try {
+      mediaRecorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+    } catch {
+      errorHandlers.forEach((h) => h("MediaRecorder init failed."));
+      isRecording = false;
+      return;
+    }
+    const actualMime = mediaRecorder.mimeType || mimeType || "audio/webm";
     mediaRecorder.ondataavailable = (e) => {
       if (e.data.size > 0) audioChunks.push(e.data);
     };
-    mediaRecorder.onstop = sendChunks;
+    mediaRecorder.onstop = () => sendChunks(actualMime);
     mediaRecorder.start(100);
   }
 
@@ -173,14 +200,19 @@ function _createMediaRecorderInput(): VoiceInput {
     try { mediaRecorder.stop(); } catch { /* already stopped */ }
   }
 
-  async function sendChunks() {
+  // In Tauri production, fetch must go directly to the backend (no Vite proxy)
+  const _tauriProd = ("__TAURI_INTERNALS__" in window || "__TAURI__" in window)
+    && window.location.port !== "5173";
+  const _apiBase = _tauriProd ? "http://localhost:8340" : "";
+
+  async function sendChunks(mimeType: string) {
     const chunks = audioChunks.splice(0);
     if (chunks.length === 0) { resumeVAD(); return; }
-    const blob = new Blob(chunks, { type: "audio/webm" });
+    const blob = new Blob(chunks, { type: mimeType });
     try {
-      const resp = await fetch("/api/transcribe", {
+      const resp = await fetch(`${_apiBase}/api/transcribe`, {
         method: "POST",
-        headers: { "Content-Type": "audio/webm" },
+        headers: { "Content-Type": mimeType },
         body: blob,
       });
       const data = await resp.json() as { text?: string };
