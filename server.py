@@ -1449,23 +1449,26 @@ async def _check_system(ws: WebSocket) -> dict:
         return {"system": "system", "status": "ok", "detail": "Keys configured"}
 
 
-def _build_speech(results: list, hour: int) -> str:
+def _build_speech(results: list, hour: int, welcome: bool = False) -> str:
     """Build one condensed spoken briefing from boot check results."""
-    if hour < 12:
-        greeting = "Good morning, sir."
-    elif hour < 17:
-        greeting = "Good afternoon, sir."
+    if welcome:
+        parts = ["Welcome home, sir."]
     else:
-        greeting = "Good evening, sir."
+        if hour < 12:
+            greeting = "Good morning, sir."
+        elif hour < 17:
+            greeting = "Good afternoon, sir."
+        else:
+            greeting = "Good evening, sir."
 
-    ok_count = sum(1 for r in results if isinstance(r, dict) and r.get("status") == "ok")
-    failed = len(results) - ok_count
-    if failed > 2:
-        opener = "Most systems online, sir."
-    else:
-        opener = "All systems ready."
+        ok_count = sum(1 for r in results if isinstance(r, dict) and r.get("status") == "ok")
+        failed = len(results) - ok_count
+        if failed > 2:
+            opener = "Most systems online, sir."
+        else:
+            opener = "All systems ready."
 
-    parts = [opener, greeting]
+        parts = [opener, greeting]
 
     by_system = {r["system"]: r for r in results if isinstance(r, dict) and r.get("status") == "ok"}
 

@@ -5,6 +5,7 @@ os.environ.setdefault("GROQ_API_KEY", "test")
 os.environ.setdefault("ELEVENLABS_API_KEY", "test")
 
 import server
+from server import _build_speech
 
 
 def test_stt_cloud_code():
@@ -81,3 +82,27 @@ def test_chunk_max_six_chunks():
 def test_chunk_empty_string():
     chunks = server.chunk_text("")
     assert chunks == [("", 0.0)]
+
+
+def _ok(system: str, detail: str = "test") -> dict:
+    return {"system": system, "status": "ok", "detail": detail}
+
+
+def test_build_speech_welcome_opener():
+    results = [_ok("weather", "22°C"), _ok("calendar", "No events"), _ok("email"), _ok("market"), _ok("system")]
+    speech = _build_speech(results, hour=9, welcome=True)
+    assert speech.startswith("Welcome home, sir.")
+    assert "Good morning" not in speech
+
+
+def test_build_speech_normal_morning():
+    results = [_ok("weather", "22°C"), _ok("calendar", "No events"), _ok("email"), _ok("market"), _ok("system")]
+    speech = _build_speech(results, hour=9, welcome=False)
+    assert "Good morning, sir." in speech
+    assert "Welcome home" not in speech
+
+
+def test_build_speech_welcome_includes_weather():
+    results = [_ok("weather", "partly cloudy, 18°C"), _ok("calendar", "2 events"), _ok("email"), _ok("market"), _ok("system")]
+    speech = _build_speech(results, hour=14, welcome=True)
+    assert "18°C" in speech or "partly cloudy" in speech
