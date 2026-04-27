@@ -238,6 +238,7 @@ def listen() -> None:
                 logging.warning("Recording watchdog triggered — resetting state")
                 recording = False
                 recorded_chunks = []
+                in_flight = False
                 detector.reset_debounce()
 
 
