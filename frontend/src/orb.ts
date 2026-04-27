@@ -5,6 +5,9 @@ export type OrbState = "idle" | "listening" | "thinking" | "speaking";
 export interface Orb {
   setState(state: OrbState): void;
   setAnalyser(analyser: AnalyserNode): void;
+  setWaking(): void;
+  setExpanding(): void;
+  surge(): void;
   dispose(): void;
 }
 
@@ -104,6 +107,7 @@ export function createOrb(canvas: HTMLCanvasElement): Orb {
   let curElectrons  = 0;
 
   let transitionEnergy = 0;
+  let expandingUntil = 0; // timestamp (ms) until fast-lerp expansion is active
   let cloudZ    = 0;
   let cloudZVel = 0;
 
@@ -147,12 +151,13 @@ export function createOrb(canvas: HTMLCanvasElement): Orb {
 
     // Lerp state targets
     const tgt = STATE_TARGETS[currentState];
-    curRadius     += (tgt.radius     - curRadius)     * LERP_RATE;
-    curSpeed      += (tgt.speed      - curSpeed)      * LERP_RATE;
-    curBrightness += (tgt.brightness - curBrightness) * LERP_RATE;
-    curSize       += (tgt.size       - curSize)       * LERP_RATE;
-    curLines      += (tgt.lines      - curLines)      * LERP_RATE;
-    curElectrons  += (tgt.electrons  - curElectrons)  * LERP_RATE;
+    const lerpRate = expandingUntil > performance.now() ? 0.06 : LERP_RATE;
+    curRadius     += (tgt.radius     - curRadius)     * lerpRate;
+    curSpeed      += (tgt.speed      - curSpeed)      * lerpRate;
+    curBrightness += (tgt.brightness - curBrightness) * lerpRate;
+    curSize       += (tgt.size       - curSize)       * lerpRate;
+    curLines      += (tgt.lines      - curLines)      * lerpRate;
+    curElectrons  += (tgt.electrons  - curElectrons)  * lerpRate;
 
     // Color lerp
     const targetColor = currentState === "thinking" ? COLOR_THINKING
@@ -314,6 +319,34 @@ export function createOrb(canvas: HTMLCanvasElement): Orb {
     },
     setAnalyser(a: AnalyserNode) {
       analyserNode = a;
+    },
+    setWaking() {
+      // Snap orb to collapsed dark state — instant, not lerped
+      curRadius     = 3;
+      curBrightness = 0.05;
+      curSize       = 0.1;
+      curLines      = 0;
+      transitionEnergy = 0;
+      // Zero all particle velocities so orb holds its collapsed shape
+      for (let i = 0; i < velocities.length; i++) velocities[i] = 0;
+    },
+    setExpanding() {
+      // Switch to listening state and use fast lerp for 1.5s
+      currentState = "listening";
+      transitionEnergy = 1.0;
+      expandingUntil = performance.now() + 1500;
+    },
+    surge() {
+      // Kick all particles outward — decays via existing drag (0.992/frame)
+      const pos = (particleGeo.attributes["position"] as THREE.BufferAttribute).array as Float32Array;
+      for (let i = 0; i < N_PARTICLES; i++) {
+        const ix = i * 3, iy = ix + 1, iz = ix + 2;
+        const dx = pos[ix], dy = pos[iy], dz = pos[iz];
+        const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+        velocities[ix] += (dx / dist) * 0.08;
+        velocities[iy] += (dy / dist) * 0.08;
+        velocities[iz] += (dz / dist) * 0.08;
+      }
     },
     dispose() {
       cancelAnimationFrame(animId);
