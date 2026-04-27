@@ -107,7 +107,8 @@ def test_is_server_running_false_on_exception():
 
 def test_launch_jarvis_server_already_running():
     with patch("wake_listener.is_server_running", return_value=True), \
-         patch("wake_listener.open_app") as mock_open:
+         patch("wake_listener.open_app") as mock_open, \
+         patch("wake_listener._post_wake_signal"):
         wake_listener.launch_jarvis()
         mock_open.assert_called_once()
 
@@ -116,7 +117,8 @@ def test_launch_jarvis_server_not_running():
     with patch("wake_listener.is_server_running", side_effect=[False, True]), \
          patch("wake_listener.subprocess.Popen") as mock_popen, \
          patch("wake_listener.open_app") as mock_open, \
-         patch("wake_listener.time.sleep"):
+         patch("wake_listener.time.sleep"), \
+         patch("wake_listener._post_wake_signal"):
         wake_listener.launch_jarvis()
         mock_popen.assert_called_once()
         mock_open.assert_called_once()
@@ -166,3 +168,14 @@ def test_post_wake_signal_failure_is_logged(caplog):
         with caplog.at_level(logging.WARNING, logger="root"):
             wake_listener._post_wake_signal()
         assert any("wake signal" in r.message.lower() for r in caplog.records)
+
+
+def test_post_wake_signal_sends_wake_key_header():
+    with patch("wake_listener.httpx.post") as mock_post, \
+         patch("wake_listener.time.sleep"), \
+         patch.dict(os.environ, {"JARVIS_WAKE_KEY": "secret123"}):
+        mock_post.return_value = MagicMock(status_code=200)
+        wake_listener._post_wake_signal()
+        mock_post.assert_called_once()
+        call_kwargs = mock_post.call_args[1]
+        assert call_kwargs.get("headers", {}).get("X-Jarvis-Wake-Key") == "secret123"
