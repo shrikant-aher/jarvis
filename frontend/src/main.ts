@@ -6,6 +6,7 @@ import { openSettings, checkFirstTimeSetup } from "./settings";
 import { initDashboard, updateAgents, addAgentFromTask, completeAgent, type Agent } from "./dashboard";
 import { openWebView, closeWebView } from "./webview";
 import { initBriefing, showBriefingCard, hideBriefingCard, showBootCard, updateBootRow } from "./briefing";
+import { createHud } from "./hud";
 
 type AppState = "idle" | "listening" | "thinking" | "speaking";
 
@@ -20,6 +21,7 @@ const btnRestart  = document.getElementById("btn-restart") as HTMLButtonElement;
 const btnFixSelf  = document.getElementById("btn-fix-self") as HTMLButtonElement;
 
 const orb         = createOrb(canvas);
+const hud = createHud();
 
 // In Tauri production the page is served from tauri:// — no Vite proxy.
 // Connect directly to the Python backend on HTTP.
@@ -51,6 +53,7 @@ function transition(next: AppState) {
     idle: "idle", listening: "listening", thinking: "thinking", speaking: "speaking",
   };
   orb.setState(orbMap[next]);
+  hud.setState(orbMap[next]);
 
   const labels: Record<AppState, string> = {
     idle: "", listening: "listening", thinking: "thinking...", speaking: "",
