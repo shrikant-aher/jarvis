@@ -45,3 +45,18 @@ def test_usage_endpoint():
     data = r.json()
     assert "session" in data
     assert "today" in data
+
+
+def test_api_wake_sets_pending_flag(monkeypatch):
+    import server
+    # Reset flag before test
+    server._wake_pending = False
+    server._wake_pending_ts = 0.0
+    monkeypatch.setattr(server, "JARVIS_WAKE_KEY", "")
+    from fastapi.testclient import TestClient
+    client = TestClient(server.app)
+    resp = client.post("/api/wake")
+    assert resp.status_code == 200
+    # When no active websockets, flag should be set
+    if not server._active_websockets:
+        assert server._wake_pending is True

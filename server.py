@@ -1232,6 +1232,8 @@ class SessionState:
 
 _active_websockets: set[WebSocket] = set()
 _last_connection_time: float = 0.0
+_wake_pending: bool = False
+_wake_pending_ts: float = 0.0
 
 _agent_registry: list[dict] = []
 _AGENT_MAX = 20
@@ -1492,10 +1494,14 @@ def _build_speech(results: list, hour: int, welcome: bool = False) -> str:
     return " ".join(parts)
 
 
-async def _send_briefing(ws: WebSocket, speak: bool = True) -> None:
-    """Cinematic boot sequence: 5 parallel checks → live card progress → spoken summary."""
+async def _send_briefing(ws: WebSocket, speak: bool = True, welcome: bool = False) -> None:
+    """Cinematic boot sequence: optional welcome → 5 parallel checks → live card progress → spoken summary."""
     try:
         now_dt = datetime.now()
+
+        if welcome:
+            await ws.send_json({"type": "boot_welcome"})
+            await asyncio.sleep(0.5)
 
         # Phase 1: show card skeleton immediately
         await ws.send_json({
@@ -1523,7 +1529,7 @@ async def _send_briefing(ws: WebSocket, speak: bool = True) -> None:
 
         # Phase 3: speak summary if requested
         if speak:
-            speech = _build_speech(clean, now_dt.hour)
+            speech = _build_speech(clean, now_dt.hour, welcome=welcome)
             await ws.send_json({"type": "status", "state": "thinking"})
             await speak_chunked(ws, speech)
             await ws.send_json({"type": "status", "state": "idle"})
@@ -1534,17 +1540,21 @@ async def _send_briefing(ws: WebSocket, speak: bool = True) -> None:
 
 @app.websocket("/ws/voice")
 async def websocket_voice(websocket: WebSocket):
-    global _last_connection_time
+    global _last_connection_time, _wake_pending, _wake_pending_ts
     await websocket.accept()
     _active_websockets.add(websocket)
     session = SessionState()
     session.language = GROQ_STT_LANGUAGE
     print("[WS] Client connected")
 
-    # Always send briefing card; only speak greeting if >60s since last connection
     now = time.time()
     speak_greeting = now - _last_connection_time > 60
-    _fire_and_forget(_send_briefing(websocket, speak=speak_greeting))
+    welcome = False
+    if _wake_pending and (now - _wake_pending_ts) < 15:
+        _wake_pending = False
+        welcome = True
+        speak_greeting = True
+    _fire_and_forget(_send_briefing(websocket, speak=speak_greeting, welcome=welcome))
     _last_connection_time = now
 
     try:
@@ -1953,15 +1963,20 @@ async def api_ambient_file(filename: str):
 
 @app.post("/api/wake")
 async def api_wake(request: Request):
-    """Trigger a briefing on all connected WebSocket clients. Requires X-Jarvis-Wake-Key header if JARVIS_WAKE_KEY is set."""
+    """Trigger a cinematic wake briefing. Sets _wake_pending for next WS connect (within 15s)."""
+    global _wake_pending, _wake_pending_ts
     if JARVIS_WAKE_KEY:
         provided = request.headers.get("X-Jarvis-Wake-Key", "")
         if provided != JARVIS_WAKE_KEY:
             from fastapi import HTTPException
             raise HTTPException(status_code=401, detail="Invalid wake key")
+    _wake_pending = True
+    _wake_pending_ts = time.time()
     live = list(_active_websockets)
     for ws in live:
-        _fire_and_forget(_send_briefing(ws))
+        _fire_and_forget(_send_briefing(ws, welcome=True))
+    if live:
+        _wake_pending = False  # consumed by active connections
     return {"status": "ok", "clients": len(live)}
 
 
