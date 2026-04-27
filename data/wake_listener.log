@@ -1,2 +1,225 @@
 2026-04-25 18:12:04,472 [wake] INFO Wake listener active (threshold=0.3, rate=16000)
 2026-04-25 18:12:04,472 [wake] INFO Wake listener active (threshold=0.3, rate=16000)
+||PaMacCore (AUHAL)|| Error on line 661: err='28479', msg=Unknown Error
+2026-04-26 04:30:05,405 [wake] ERROR Listener crashed: Error opening InputStream: Internal PortAudio error [PaErrorCode -9986] — restarting in 30 s
+2026-04-26 04:30:05,405 [wake] ERROR Listener crashed: Error opening InputStream: Internal PortAudio error [PaErrorCode -9986] — restarting in 30 s
+2026-04-26 05:49:50,157 [wake] INFO Wake listener active (threshold=0.3, rate=16000)
+2026-04-26 05:49:50,157 [wake] INFO Wake listener active (threshold=0.3, rate=16000)
+||PaMacCore (AUHAL)|| Warning on line 530: err=''who?'', msg=Audio Hardware: Unknown Property
+||PaMacCore (AUHAL)|| Warning on line 441: err=''who?'', msg=Audio Hardware: Unknown Property
+2026-04-26 13:35:21,364 [wake] INFO Clap pair detected (RMS=0.374) — recording phrase...
+2026-04-26 13:35:21,364 [wake] INFO Clap pair detected (RMS=0.374) — recording phrase...
+2026-04-26 13:35:24,801 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-26 13:35:24,801 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-26 13:35:24,804 [wake] INFO Transcript: ' Let me do that.'
+2026-04-26 13:35:24,804 [wake] INFO Transcript: ' Let me do that.'
+2026-04-26 13:35:24,805 [wake] INFO Phrase not matched — back to listening
+2026-04-26 13:35:24,805 [wake] INFO Phrase not matched — back to listening
+2026-04-27 05:38:24,673 [wake] INFO Clap pair detected (RMS=7.330) — recording phrase...
+2026-04-27 05:38:24,673 [wake] INFO Clap pair detected (RMS=7.330) — recording phrase...
+2026-04-27 05:38:27,989 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 05:38:27,989 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 05:38:27,991 [wake] INFO Transcript: ' .'
+2026-04-27 05:38:27,991 [wake] INFO Transcript: ' .'
+2026-04-27 05:38:27,991 [wake] INFO Phrase not matched — back to listening
+2026-04-27 05:38:27,991 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:19:27,338 [wake] INFO Clap pair detected (RMS=4.390) — recording phrase...
+2026-04-27 10:19:27,338 [wake] INFO Clap pair detected (RMS=4.390) — recording phrase...
+2026-04-27 10:19:31,079 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:19:31,079 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:19:31,082 [wake] INFO Transcript: ' .'
+2026-04-27 10:19:31,082 [wake] INFO Transcript: ' .'
+2026-04-27 10:19:31,083 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:19:31,083 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:23:04,373 [wake] INFO Clap pair detected (RMS=0.400) — recording phrase...
+2026-04-27 10:23:04,373 [wake] INFO Clap pair detected (RMS=0.400) — recording phrase...
+2026-04-27 10:23:07,902 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:23:07,902 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:23:07,909 [wake] INFO Transcript: ' We have to implement the ransom. What do we have to do?'
+2026-04-27 10:23:07,909 [wake] INFO Transcript: ' We have to implement the ransom. What do we have to do?'
+2026-04-27 10:23:07,909 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:23:07,909 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:23:13,349 [wake] INFO Clap pair detected (RMS=0.382) — recording phrase...
+2026-04-27 10:23:13,349 [wake] INFO Clap pair detected (RMS=0.382) — recording phrase...
+2026-04-27 10:23:16,787 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:23:16,787 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:23:16,788 [wake] INFO Transcript: " Now, let's see the stage."
+2026-04-27 10:23:16,788 [wake] INFO Transcript: " Now, let's see the stage."
+2026-04-27 10:23:16,788 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:23:16,788 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:23:34,503 [wake] INFO Clap pair detected (RMS=0.330) — recording phrase...
+2026-04-27 10:23:34,503 [wake] INFO Clap pair detected (RMS=0.330) — recording phrase...
+2026-04-27 10:23:38,102 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:23:38,102 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:23:38,104 [wake] INFO Transcript: ' I'
+2026-04-27 10:23:38,104 [wake] INFO Transcript: ' I'
+2026-04-27 10:23:38,104 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:23:38,104 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:23:39,980 [wake] INFO Clap pair detected (RMS=0.359) — recording phrase...
+2026-04-27 10:23:39,980 [wake] INFO Clap pair detected (RMS=0.359) — recording phrase...
+2026-04-27 10:23:43,236 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:23:43,236 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:23:43,237 [wake] INFO Transcript: ' Scrum face to face.'
+2026-04-27 10:23:43,237 [wake] INFO Transcript: ' Scrum face to face.'
+2026-04-27 10:23:43,237 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:23:43,237 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:23:57,421 [wake] INFO Clap pair detected (RMS=0.616) — recording phrase...
+2026-04-27 10:23:57,421 [wake] INFO Clap pair detected (RMS=0.616) — recording phrase...
+2026-04-27 10:24:00,957 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:24:00,957 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:24:00,960 [wake] INFO Transcript: ' database'
+2026-04-27 10:24:00,960 [wake] INFO Transcript: ' database'
+2026-04-27 10:24:00,961 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:24:00,961 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:24:37,269 [wake] INFO Clap pair detected (RMS=1.059) — recording phrase...
+2026-04-27 10:24:37,269 [wake] INFO Clap pair detected (RMS=1.059) — recording phrase...
+2026-04-27 10:24:40,832 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:24:40,832 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:24:40,834 [wake] INFO Transcript: ' Yes.'
+2026-04-27 10:24:40,834 [wake] INFO Transcript: ' Yes.'
+2026-04-27 10:24:40,834 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:24:40,834 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:24:45,081 [wake] INFO Clap pair detected (RMS=0.404) — recording phrase...
+2026-04-27 10:24:45,081 [wake] INFO Clap pair detected (RMS=0.404) — recording phrase...
+2026-04-27 10:24:48,530 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:24:48,530 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:24:48,532 [wake] INFO Transcript: ' Lister Core'
+2026-04-27 10:24:48,532 [wake] INFO Transcript: ' Lister Core'
+2026-04-27 10:24:48,532 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:24:48,532 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:25:29,822 [wake] INFO Clap pair detected (RMS=0.375) — recording phrase...
+2026-04-27 10:25:29,822 [wake] INFO Clap pair detected (RMS=0.375) — recording phrase...
+2026-04-27 10:25:33,708 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:25:33,708 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:25:33,709 [wake] INFO Transcript: ' I feel he is all about theanti'
+2026-04-27 10:25:33,709 [wake] INFO Transcript: ' I feel he is all about theanti'
+2026-04-27 10:25:33,709 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:25:33,709 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:28:37,549 [wake] INFO Clap pair detected (RMS=0.627) — recording phrase...
+2026-04-27 10:28:37,549 [wake] INFO Clap pair detected (RMS=0.627) — recording phrase...
+2026-04-27 10:28:41,197 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:28:41,197 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:28:41,219 [wake] INFO Transcript: ' name'
+2026-04-27 10:28:41,219 [wake] INFO Transcript: ' name'
+2026-04-27 10:28:41,222 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:28:41,222 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:29:04,308 [wake] INFO Clap pair detected (RMS=0.320) — recording phrase...
+2026-04-27 10:29:04,308 [wake] INFO Clap pair detected (RMS=0.320) — recording phrase...
+2026-04-27 10:29:07,800 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:29:07,800 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:29:07,812 [wake] INFO Transcript: ' Fireland'
+2026-04-27 10:29:07,812 [wake] INFO Transcript: ' Fireland'
+2026-04-27 10:29:07,812 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:29:07,812 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:29:31,802 [wake] INFO Clap pair detected (RMS=0.398) — recording phrase...
+2026-04-27 10:29:31,802 [wake] INFO Clap pair detected (RMS=0.398) — recording phrase...
+2026-04-27 10:29:35,331 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:29:35,331 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:29:35,333 [wake] INFO Transcript: ' Bye.'
+2026-04-27 10:29:35,333 [wake] INFO Transcript: ' Bye.'
+2026-04-27 10:29:35,333 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:29:35,333 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:30:09,798 [wake] INFO Wake listener active (threshold=0.3, rate=16000)
+2026-04-27 10:30:09,798 [wake] INFO Wake listener active (threshold=0.3, rate=16000)
+2026-04-27 10:30:12,384 [wake] INFO Clap pair detected (RMS=0.398) — recording phrase...
+2026-04-27 10:30:12,384 [wake] INFO Clap pair detected (RMS=0.398) — recording phrase...
+2026-04-27 10:30:16,520 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:30:16,520 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:30:16,526 [wake] INFO Transcript: ' Headline'
+2026-04-27 10:30:16,526 [wake] INFO Transcript: ' Headline'
+2026-04-27 10:30:16,527 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:30:16,527 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:30:50,762 [wake] INFO Wake listener active (threshold=0.3, rate=16000)
+2026-04-27 10:32:21,319 [wake] INFO Clap pair detected (RMS=0.394) — recording phrase...
+2026-04-27 10:32:26,033 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:32:26,037 [wake] INFO Transcript: " Ah, and I'll just like jar them."
+2026-04-27 10:32:26,037 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:33:07,167 [wake] INFO Clap pair detected (RMS=0.412) — recording phrase...
+2026-04-27 10:33:10,844 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:33:10,846 [wake] INFO Transcript: ' I'
+2026-04-27 10:33:10,846 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:34:14,035 [wake] INFO Clap pair detected (RMS=0.330) — recording phrase...
+2026-04-27 10:34:17,576 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:34:17,579 [wake] INFO Transcript: ' I'
+2026-04-27 10:34:17,579 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:36:45,831 [wake] INFO Clap pair detected (RMS=0.752) — recording phrase...
+2026-04-27 10:36:49,496 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:36:49,502 [wake] INFO Transcript: ' love they said'
+2026-04-27 10:36:49,502 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:47:50,804 [wake] INFO Clap pair detected (RMS=0.452) — recording phrase...
+2026-04-27 10:47:54,996 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:47:55,004 [wake] INFO Transcript: " Then I'll test my Q&A"
+2026-04-27 10:47:55,004 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:48:04,860 [wake] INFO Clap pair detected (RMS=0.359) — recording phrase...
+2026-04-27 10:48:08,300 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:48:08,316 [wake] INFO Transcript: ' No, we are done.'
+2026-04-27 10:48:08,316 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:48:28,695 [wake] INFO Clap pair detected (RMS=0.511) — recording phrase...
+2026-04-27 10:48:32,299 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:48:32,302 [wake] INFO Transcript: ' Pooja, what do you mean?'
+2026-04-27 10:48:32,302 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:50:45,333 [wake] INFO Clap pair detected (RMS=0.426) — recording phrase...
+2026-04-27 10:50:48,846 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:50:48,848 [wake] INFO Transcript: ' Oh'
+2026-04-27 10:50:48,848 [wake] INFO Phrase not matched — back to listening
+2026-04-27 10:54:33,141 [wake] INFO Clap pair detected (RMS=0.398) — recording phrase...
+2026-04-27 10:54:36,685 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 10:54:36,686 [wake] INFO Transcript: ' Let me tell you the final.'
+2026-04-27 10:54:36,686 [wake] INFO Phrase not matched — back to listening
+2026-04-27 11:01:10,552 [wake] INFO Clap pair detected (RMS=0.704) — recording phrase...
+2026-04-27 11:01:14,060 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 11:01:14,062 [wake] INFO Transcript: ' .'
+2026-04-27 11:01:14,062 [wake] INFO Phrase not matched — back to listening
+2026-04-27 11:01:14,488 [wake] INFO Clap pair detected (RMS=0.572) — recording phrase...
+2026-04-27 11:01:17,799 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 11:01:17,801 [wake] INFO Transcript: ' How many people swims in?'
+2026-04-27 11:01:17,801 [wake] INFO Phrase not matched — back to listening
+2026-04-27 11:03:56,819 [wake] INFO Clap pair detected (RMS=0.660) — recording phrase...
+2026-04-27 11:04:00,521 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 11:04:00,525 [wake] INFO Transcript: " I'll take a minute. Take it."
+2026-04-27 11:04:00,526 [wake] INFO Phrase not matched — back to listening
+2026-04-27 11:04:05,271 [wake] INFO Clap pair detected (RMS=0.571) — recording phrase...
+2026-04-27 11:04:08,886 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 11:04:08,886 [wake] INFO Transcript: ' So soon it might be going to'
+2026-04-27 11:04:08,886 [wake] INFO Phrase not matched — back to listening
+2026-04-27 11:05:08,385 [wake] INFO Clap pair detected (RMS=1.143) — recording phrase...
+2026-04-27 11:05:12,088 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 11:05:12,097 [wake] INFO Transcript: ' clear, so probably that is the right.'
+2026-04-27 11:05:12,098 [wake] INFO Phrase not matched — back to listening
+2026-04-27 11:05:31,925 [wake] INFO Clap pair detected (RMS=0.307) — recording phrase...
+2026-04-27 11:05:35,499 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 11:05:35,500 [wake] INFO Transcript: " That's full CAPI way"
+2026-04-27 11:05:35,500 [wake] INFO Phrase not matched — back to listening
+2026-04-27 11:15:08,497 [wake] INFO Clap pair detected (RMS=0.349) — recording phrase...
+2026-04-27 11:15:12,251 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 11:15:12,265 [wake] INFO Transcript: ' Where your mouth is and getting private.'
+2026-04-27 11:15:12,266 [wake] INFO Phrase not matched — back to listening
+2026-04-27 11:16:23,928 [wake] INFO Clap pair detected (RMS=0.646) — recording phrase...
+2026-04-27 11:16:27,409 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 11:16:27,412 [wake] INFO Transcript: ' But look digital case on love Jessica. No firewall'
+2026-04-27 11:16:27,413 [wake] INFO Phrase not matched — back to listening
+2026-04-27 11:26:08,694 [wake] INFO Clap pair detected (RMS=0.832) — recording phrase...
+2026-04-27 11:26:12,818 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 11:26:12,841 [wake] INFO Transcript: 'viet'
+2026-04-27 11:26:12,847 [wake] INFO Phrase not matched — back to listening
+2026-04-27 12:06:08,301 [wake] INFO Clap pair detected (RMS=0.309) — recording phrase...
+2026-04-27 12:06:13,106 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 12:06:13,114 [wake] INFO Transcript: " I don't know."
+2026-04-27 12:06:13,114 [wake] INFO Phrase not matched — back to listening
+2026-04-27 12:10:29,808 [wake] INFO Clap pair detected (RMS=1.077) — recording phrase...
+2026-04-27 12:10:33,505 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 12:10:33,509 [wake] INFO Transcript: ' I'
+2026-04-27 12:10:33,509 [wake] INFO Phrase not matched — back to listening
+2026-04-27 12:33:41,207 [wake] INFO Clap pair detected (RMS=0.357) — recording phrase...
+2026-04-27 12:33:44,829 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 12:33:44,837 [wake] INFO Transcript: ' Thank you.'
+2026-04-27 12:33:44,838 [wake] INFO Phrase not matched — back to listening
+2026-04-27 12:34:48,959 [wake] INFO Clap pair detected (RMS=0.798) — recording phrase...
+2026-04-27 12:34:52,623 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 12:34:52,624 [wake] INFO Transcript: ' Yeah.'
+2026-04-27 12:34:52,625 [wake] INFO Phrase not matched — back to listening
+2026-04-27 12:40:39,835 [wake] INFO Wake listener active (threshold=0.3, rate=16000)
+2026-04-27 12:44:47,781 [wake] INFO Clap pair detected (RMS=1.184) — recording phrase...
+2026-04-27 12:44:51,763 [wake] INFO HTTP Request: POST https://api.groq.com/openai/v1/audio/transcriptions "HTTP/1.1 200 OK"
+2026-04-27 12:44:51,765 [wake] INFO Transcript: ' Thank you.'
+2026-04-27 12:44:51,765 [wake] INFO Phrase not matched — back to listening
