@@ -45,6 +45,46 @@ export function createOrb(canvas: HTMLCanvasElement): Orb {
   resizeObserver.observe(canvas);
   resize();
 
+  // ── Ring material factory ─────────────────────────────────────────────────
+  function mkRingMat(opacity: number): THREE.MeshBasicMaterial {
+    return new THREE.MeshBasicMaterial({
+      color: 0x4ca8e8,
+      transparent: true,
+      opacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+  }
+
+  // ── Central rings R1–R5 ───────────────────────────────────────────────────
+  const rings: THREE.Mesh[] = [];
+  const ringMats: THREE.MeshBasicMaterial[] = [];
+  for (let i = 0; i < 5; i++) {
+    const mat  = mkRingMat(0.4);
+    const mesh = new THREE.Mesh(
+      new THREE.TorusGeometry(RING_RADII[i], RING_TUBES[i], 16, 100),
+      mat,
+    );
+    rings.push(mesh);
+    ringMats.push(mat);
+    scene.add(mesh);
+  }
+
+  // ── Arc reactor core ──────────────────────────────────────────────────────
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3f0, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const coreSphere = new THREE.Mesh(new THREE.SphereGeometry(3, 16, 16), coreMat);
+  scene.add(coreSphere);
+
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: 0x4ca8e8, transparent: true, opacity: 0.25,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide,
+  });
+  const glowSphere = new THREE.Mesh(new THREE.SphereGeometry(7, 16, 16), glowMat);
+  scene.add(glowSphere);
+
   // State
   let currentState: OrbState = "idle";
   let analyserNode: AnalyserNode | null = null;
