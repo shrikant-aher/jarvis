@@ -651,3 +651,137 @@ html, body {
   animation: hud-blink 1.2s step-end infinite;
 }
 @keyframes hud-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+/* Blueprint grid background */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(rgba(76, 168, 232, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(76, 168, 232, 0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* Clock — top center */
+.hud-clock {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: "SF Mono", "Menlo", "Courier New", monospace;
+  font-size: 11px;
+  letter-spacing: 3px;
+  color: rgba(76, 168, 232, 0.55);
+  text-transform: uppercase;
+}
+
+/* Battery — extra row below bottom-left label */
+.hud-batt {
+  position: absolute;
+  bottom: 18px;
+  left: 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: "SF Mono", "Menlo", "Courier New", monospace;
+  font-size: 8px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+.hud-batt-label { color: rgba(76, 168, 232, 0.35); }
+.hud-batt-val   { color: rgba(76, 168, 232, 0.65); }
+.hud-battbar {
+  width: 60px;
+  height: 3px;
+  background: rgba(76, 168, 232, 0.12);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.hud-battbar-fill {
+  height: 100%;
+  width: 0%;
+  background: rgba(76, 168, 232, 0.7);
+  border-radius: 2px;
+  transition: width 0.5s ease, background 0.5s ease;
+}
+
+/* CPU — extra row below bottom-right label */
+.hud-cpu {
+  position: absolute;
+  bottom: 18px;
+  right: 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: "SF Mono", "Menlo", "Courier New", monospace;
+  font-size: 8px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  text-align: right;
+}
+.hud-cpu-label { color: rgba(76, 168, 232, 0.35); }
+.hud-cpu-val   { color: rgba(76, 168, 232, 0.65); }
+
+/* STARK INDUSTRIES — bottom center */
+.hud-stark {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: "SF Mono", "Menlo", "Courier New", monospace;
+  font-size: 7px;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  color: rgba(76, 168, 232, 0.22);
+  white-space: nowrap;
+}
+
+/* Transcript — fades in above center */
+.hud-transcript {
+  position: absolute;
+  bottom: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 60%;
+  font-family: "SF Mono", "Menlo", "Courier New", monospace;
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: rgba(76, 168, 232, 0.0);
+  text-align: center;
+  transition: color 0.4s ease;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hud-transcript-visible {
+  color: rgba(76, 168, 232, 0.55);
+}
+
+/* F.R.I.D.A.Y. persona — warm amber/green tint swap */
+#hud-overlay.hud-friday .hud-bracket,
+#hud-overlay.hud-friday .hud-satring-left,
+#hud-overlay.hud-friday .hud-satring-right {
+  border-color: rgba(168, 220, 120, 0.55);
+}
+#hud-overlay.hud-friday .hud-bracket-tl,
+#hud-overlay.hud-friday .hud-bracket-tr,
+#hud-overlay.hud-friday .hud-bracket-bl,
+#hud-overlay.hud-friday .hud-bracket-br {
+  border-color: rgba(168, 220, 120, 0.55);
+}
+#hud-overlay.hud-friday .hud-label-key  { color: rgba(168, 220, 120, 0.35); }
+#hud-overlay.hud-friday .hud-label-val  { color: rgba(168, 220, 120, 0.65); }
+#hud-overlay.hud-friday .hud-clock      { color: rgba(168, 220, 120, 0.55); }
+#hud-overlay.hud-friday .hud-stark      { color: rgba(168, 220, 120, 0.22); }
+#hud-overlay.hud-friday .hud-scanline {
+  background: linear-gradient(90deg, transparent 0%, rgba(168, 220, 120, 0.2) 50%, transparent 100%);
+}
+#hud-overlay.hud-friday .hud-transcript-visible { color: rgba(168, 220, 120, 0.55); }
+#hud-overlay.hud-friday .hud-batt-label { color: rgba(168, 220, 120, 0.35); }
+#hud-overlay.hud-friday .hud-batt-val   { color: rgba(168, 220, 120, 0.65); }
+#hud-overlay.hud-friday .hud-cpu-label  { color: rgba(168, 220, 120, 0.35); }
+#hud-overlay.hud-friday .hud-cpu-val    { color: rgba(168, 220, 120, 0.65); }

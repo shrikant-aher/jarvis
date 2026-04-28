@@ -87,6 +87,7 @@ voiceInput.onTranscript((text) => {
   audioPlayer.stop();
   hideBriefingCard();
   closeWebView().catch(() => {});
+  hud.setTranscript(text);
   socket.send({ type: "transcript", text, isFinal: true });
   transition("thinking");
 });
@@ -144,6 +145,12 @@ socket.onMessage((msg) => {
     showBriefingCard(msg as any);
   } else if (msg.type === "action_queued") {
     showToast(`→ ${msg.action}`, 2000);
+  } else if (msg.type === "persona_changed") {
+    const name = msg.persona as string;
+    hud.setPersona(name);
+    document.getElementById("jarvis-label")!.textContent =
+      name === "FRIDAY" ? "F.R.I.D.A.Y." : "J.A.R.V.I.S.";
+    showToast(`switched to ${name}`, 2500);
   }
 });
 
